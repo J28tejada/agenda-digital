@@ -1,0 +1,40 @@
+@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap");
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --forest: #22443a;
+  --cream: #fff8e8;
+  --mustard: #ffd93d;
+  --ink: #1e1e1e;
+  --sand: #f5efe6;
+  --sage: #d4e2d4;
+  --safe-area-inset-top: env(safe-area-inset-top, 0px);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: "DM Sans", system-ui, sans-serif;
+}
+.serif { font-family: "Cormorant Garamond", Georgia, serif; }
+input, textarea, select { font-family: inherit; color: var(--ink); }
+input, textarea { outline: none; }
+input:focus, textarea:focus {
+  border-color: var(--forest) !important;
+  box-shadow: 0 0 0 3px rgba(34, 68, 58, 0.12);
+}
+.lined {
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgba(30, 30, 30, 0.22) 32px);
+  line-height: 32px;
+}
+.journal-lines {
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 35px, rgba(34, 68, 58, 0.22) 36px);
+  line-height: 36px;
+}
+.branch { position: absolute; border: 1.5px solid rgba(255, 217, 61, 0.72); border-radius: 999px; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
