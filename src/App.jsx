@@ -59,6 +59,7 @@ export default function App({ usuario }) {
   let [categoria, setCategoria] = useState("Comida");
   let [tipo, setTipo] = useState("Gasto");
   let [mesPuente, setMesPuente] = useState(0);
+  let [mesGaleria, setMesGaleria] = useState(null); // null: el mes de la última polaroid
   let [categoriaSugerida, setCategoriaSugerida] = useState(null);
   let [tipoSugerido, setTipoSugerido] = useState(null);
   let [mensaje, setMensaje] = useState("");
@@ -255,6 +256,7 @@ export default function App({ usuario }) {
       await crearEntrada(S, p);
       let Q = { id: S, ...p };
       setEntradas((U) => [Q, ...U]);
+      setMesGaleria(null);
       if (tipo === "Gasto") {
         let U = leerMonto(valoresRef.current[`m${mesPuente}-bal-out`]);
         guardarVarios({ ...anotado.cambios, [`m${mesPuente}-bal-out`]: String(U + f) });
@@ -307,6 +309,7 @@ ${nota.trim()}`
     let resultados = await Promise.allSettled(nuevas.map(({ id, ...p }) => crearEntrada(id, p)));
     let hechas = nuevas.filter((_, i) => resultados[i].status === "fulfilled");
     setEntradas((U) => [...hechas, ...U]);
+    setMesGaleria(null);
     let sumas = {};
     for (let e of hechas.filter((e) => e.sumado)) {
       let clave = claveBalance(e.type, e.month);
@@ -335,6 +338,7 @@ ${nota.trim()}`
       setMensaje("No se pudo borrar ahora. Inténtalo de nuevo.");
       return;
     }
+    setMesGaleria(entrada.month);
     setEntradas((p) => p.filter((S) => S.id !== f));
     // Quita del tracker y del Balance del mes lo que esta polaroid había puesto.
     let quitar = quitarDelTracker(entrada, valoresRef.current);
@@ -347,6 +351,8 @@ ${nota.trim()}`
       guardarVarios(quitar);
     }
   }
+  let mesVisible = mesGaleria ?? entradas[0]?.month ?? 0;
+  let polaroids = entradas.filter((f) => f.month === mesVisible);
   let entradasDelMes = entradas.filter((f) => f.month === mesPuente);
   let gastosDelMes = entradasDelMes
     .filter((f) => f.type === "Gasto")
@@ -946,18 +952,31 @@ ${nota.trim()}`
                   <p className="text-[#22443A] tracking-[.25em] text-xs font-bold">TU GALERÍA</p>
                   <h3 className="serif text-4xl">Polaroids de tu puente</h3>
                 </div>
-                <span className="bg-[#FFD93D] px-3 py-1 rounded-full text-xs font-bold">
-                  {entradas.length} {entradas.length === 1 ? "polaroid" : "polaroids"}
-                </span>
+                <select
+                  aria-label="Mes de la galería"
+                  value={mesVisible}
+                  onChange={(f) => setMesGaleria(Number(f.target.value))}
+                  className="rounded-xl border border-[#22443A]/25 bg-white px-3 py-2.5 text-[15px] font-bold"
+                >
+                  {MESES.map((f, p) => (
+                    <option key={f} value={p}>
+                      {f} ({entradas.filter((S) => S.month === p).length})
+                    </option>
+                  ))}
+                </select>
               </div>
               {entradas.length === 0 ? (
                 <p className="mt-4 bg-white border rounded-2xl p-5 text-sm">
                   Aún no tienes polaroids. Escribe arriba lo que anotaste en tu agenda física y
                   pulsa “Pasar a mi mes” — aquí aparecerá como una polaroid.
                 </p>
+              ) : polaroids.length === 0 ? (
+                <p className="mt-4 bg-white border rounded-2xl p-5 text-sm">
+                  No hay polaroids en {MESES[mesVisible]}. Elige otro mes para ver las demás.
+                </p>
               ) : (
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
-                  {entradas.map((f, p) => (
+                  {polaroids.map((f, p) => (
                     <article
                       key={f.id}
                       className={`bg-white rounded-2xl border p-4 shadow-sm ${p % 2 === 0 ? "rotate-[-1deg]" : "rotate-[1deg]"}`}
