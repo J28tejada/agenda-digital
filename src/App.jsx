@@ -1,16 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  CATEGORIAS,
-  COLORES,
-  DEUDAS_INICIALES,
-  FESTIVOS,
-  FRASES,
-  MESES,
-  PEGATINAS,
-  RETOS,
-  STICKERS,
-  VERSICULOS,
-} from "./data";
+import { CATEGORIAS, FESTIVOS, FRASES, MESES, RETOS, STICKERS, VERSICULOS } from "./data";
 import {
   actualizarEntrada,
   borrarEntrada,
@@ -25,14 +14,17 @@ import {
   anotarEnTracker,
   claveBalance,
   completarTracker,
+  diferenciaTracker,
   filasTracker,
   quitarDelTracker,
+  resumenTracker,
 } from "./lectura";
 import { ArrowRight, Camera, ChevronLeft, ChevronRight, Lightbulb, Save, Trash2 } from "./icons";
 import { Campo, Casilla } from "./components/Campo";
 import LectorFoto, { FOTOS_INICIAL } from "./components/LectorFoto";
 import Lienzo from "./components/Lienzo";
 import NavMovil from "./components/NavMovil";
+import Tablero from "./components/Tablero";
 import ColorearAlcancia from "./components/ColorearAlcancia";
 
 // Fecha de hoy (AAAA-MM-DD) según el reloj del dispositivo, no en hora UTC.
@@ -41,6 +33,32 @@ function fechaLocal() {
   const dos = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 }
+
+// El mes en curso si ya es 2027; antes, enero.
+function mesDeHoy() {
+  const d = new Date();
+  return d.getFullYear() === 2027 ? d.getMonth() : 0;
+}
+
+// Días festivos de un mes: día → nombre.
+const festivosDe = (mes) =>
+  new Map(
+    FESTIVOS.map(([fecha, nombre]) => [...fecha.split(" "), nombre])
+      .filter(([, abreviado]) => MESES[mes].startsWith(abreviado))
+      .map(([dia, , nombre]) => [Number(dia), nombre]),
+  );
+
+const aEntrada = ({ id, value }) => ({
+  id,
+  date: value?.date || "",
+  amount: Number(value?.amount || 0) || 0,
+  category: value?.category || "Otro",
+  type: value?.type || "Gasto",
+  month: Number(value?.month || 0) || 0,
+  note: value?.note || "",
+  sumado: value?.sumado !== false,
+  fila: value?.fila,
+});
 
 // Desplaza una tira horizontal para que se vea su botón activo.
 function centrar(boton) {
@@ -53,7 +71,7 @@ function centrar(boton) {
 
 export default function App({ usuario }) {
   let [seccion, setSeccion] = useState("portada");
-  let [mes, setMes] = useState(0);
+  let [mes, setMes] = useState(mesDeHoy);
   let [pestana, setPestana] = useState("portada");
   let [valores, setValores] = useState({});
   let [estado, setEstado] = useState("Cargando tu agenda…");
@@ -62,28 +80,21 @@ export default function App({ usuario }) {
   let valoresRef = useRef(valores);
   valoresRef.current = valores;
   let pendientes = useRef({});
+  let enviando = useRef({});
+  let tocado = useRef({}); // campos del Puente que la persona cambió a mano
   let [lector, setLector] = useState(FOTOS_INICIAL);
   let [entradas, setEntradas] = useState([]);
   let [nota, setNota] = useState("");
   let [monto, setMonto] = useState("");
-  let [categoria, setCategoria] = useState("Comida");
+  let [categoria, setCategoria] = useState("Otro");
   let [tipo, setTipo] = useState("Gasto");
-  let [mesPuente, setMesPuente] = useState(0);
+  let [mesPuente, setMesPuente] = useState(mesDeHoy);
   let [mesGaleria, setMesGaleria] = useState(null); // null: el mes de la última polaroid
-  let [categoriaSugerida, setCategoriaSugerida] = useState(null);
-  let [tipoSugerido, setTipoSugerido] = useState(null);
+
   let [mensaje, setMensaje] = useState("");
   let [guardando, setGuardando] = useState(false);
   let [verBalance, setVerBalance] = useState(false);
-  let [visionPegadas, setVisionPegadas] = useState([]);
-  let [visionElegida, setVisionElegida] = useState(null);
-  let [colorPegatina, setColorPegatina] = useState("#22443A");
-  let [arrastrando, setArrastrando] = useState(null);
-  let visionRef = useRef(null);
-  let [creativas, setCreativas] = useState([]);
-  let [creativaElegida, setCreativaElegida] = useState(null);
-  let creativoRef = useRef(null);
-  let [resumenDeudas, setResumenDeudas] = useState(DEUDAS_INICIALES);
+
   let [celebrando, setCelebrando] = useState(false);
   let [diaElegido, setDiaElegido] = useState(null);
   let [formAbierto, setFormAbierto] = useState(false); // solo en el celular
@@ -94,44 +105,24 @@ export default function App({ usuario }) {
   useEffect(() => {
     document.querySelectorAll("[data-tira] [aria-current]").forEach(centrar);
   }, [seccion, mes, pestana]);
-  useEffect(() => {
-    if (!cargado) {
-      return;
-    }
+  // Otro dispositivo pudo cambiar algo: trae lo último sin perder lo que aún no se ha enviado.
+  async function refrescar() {
+    let mios = { ...enviando.current, ...pendientes.current };
     try {
-      let f = valoresRef.current["vision-placed"];
-      if (typeof f === "string" && f) {
-        setVisionPegadas(JSON.parse(f));
-      }
-      let p = valoresRef.current["resumen-deudas"];
-      if (typeof p === "string" && p) {
-        setResumenDeudas(JSON.parse(p));
-      }
-    } catch {}
-  }, [cargado]);
-  function guardarVision(f) {
-    setVisionPegadas(f);
-    guardar("vision-placed", JSON.stringify(f));
-  }
-  function pegarEnTablero(f, p, S, R, Q) {
-    if (!f || !Q) {
-      return;
+      let [p, e] = await Promise.all([cargarValores(), listarEntradas()]);
+      valoresRef.current = { ...p, ...mios, ...enviando.current, ...pendientes.current };
+      setValores(valoresRef.current);
+      setEntradas(e.map(aEntrada));
+    } catch {
+      // Sin conexión se sigue con lo que ya hay en pantalla.
     }
-    let U = f.getBoundingClientRect();
-    let ne = Math.max(0, Math.min(88, ((p.clientX - U.left) / U.width) * 100));
-    let ot = Math.max(0, Math.min(84, ((p.clientY - U.top) / U.height) * 100));
-    R([
-      ...S,
-      {
-        id: `s${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        label: Q.label,
-        emoji: Q.emoji,
-        x: ne,
-        y: ot,
-        color: colorPegatina,
-      },
-    ]);
   }
+  useEffect(() => {
+    if (!cargado) return;
+    let alVolver = () => document.visibilityState === "visible" && refrescar();
+    document.addEventListener("visibilitychange", alVolver);
+    return () => document.removeEventListener("visibilitychange", alVolver);
+  }, [cargado]);
   useEffect(() => {
     (async () => {
       let listos = false; // si los valores no cargaron, no se toca el tracker
@@ -149,17 +140,7 @@ export default function App({ usuario }) {
         setEstado("Guardado no disponible en esta vista");
       }
       try {
-        let p = (await listarEntradas()).map((S) => ({
-          id: S.id,
-          date: S.value?.date || "",
-          amount: Number(S.value?.amount || 0) || 0,
-          category: S.value?.category || "Otro",
-          type: S.value?.type || "Gasto",
-          month: Number(S.value?.month || 0) || 0,
-          note: S.value?.note || "",
-          sumado: S.value?.sumado !== false,
-          fila: S.value?.fila,
-        }));
+        let p = (await listarEntradas()).map(aEntrada);
         if (listos) {
           let { cambios, conFila } = completarTracker(p, valoresRef.current);
           p = p.map((e) => (conFila.has(e.id) ? { ...e, fila: conFila.get(e.id) } : e));
@@ -186,6 +167,7 @@ export default function App({ usuario }) {
     temporizador.current = setTimeout(async () => {
       let lote = pendientes.current;
       pendientes.current = {};
+      enviando.current = lote;
       try {
         await guardarValores(lote);
         setEstado("Guardado ✓");
@@ -194,10 +176,19 @@ export default function App({ usuario }) {
         pendientes.current = { ...lote, ...pendientes.current };
         setEstado("No se pudo guardar ahora — tu texto sigue aquí");
       }
+      enviando.current = {};
     }, 700);
   }
   let guardar = (f, p) => guardarVarios({ [f]: p });
   let texto = (f) => valores[f] || "";
+  // Dibujos y pegatinas se guardan como texto JSON.
+  let guardado = (clave, inicial) => {
+    try {
+      return JSON.parse(texto(clave)) ?? inicial;
+    } catch {
+      return inicial;
+    }
+  };
   let numero = (f) => leerMonto(valores[f]);
   let formato = (f) =>
     f.toLocaleString("es-DO", {
@@ -206,27 +197,20 @@ export default function App({ usuario }) {
   function alEscribirNota(f) {
     setNota(f);
     setVerBalance(false);
+    if (!f.trim()) {
+      tocado.current = {};
+    }
+    // Rellena lo que detecta, salvo lo que la persona ya cambió a mano.
     let p = detectarGasto(f);
-    if (p.amount !== null) {
-      setMonto(String(p.amount));
+    if (!tocado.current.monto) {
+      setMonto(p.amount === null ? "" : String(p.amount));
     }
-    if (p.category) {
-      setCategoriaSugerida(p.category);
-      setTipoSugerido(p.type);
-    } else {
-      setCategoriaSugerida(null);
-      setTipoSugerido(null);
+    if (!tocado.current.categoria) {
+      setCategoria(p.category ?? "Otro");
     }
-  }
-  function confirmarSugerencia(f) {
-    if (f && categoriaSugerida) {
-      setCategoria(categoriaSugerida);
-      if (tipoSugerido) {
-        setTipo(tipoSugerido);
-      }
+    if (!tocado.current.tipo) {
+      setTipo(p.type);
     }
-    setCategoriaSugerida(null);
-    setTipoSugerido(null);
   }
   async function pasarAMiMes() {
     let f = leerMonto(monto);
@@ -242,6 +226,7 @@ export default function App({ usuario }) {
     }
     setGuardando(true);
     setMensaje("Guardando en tu mes…");
+    await refrescar();
     let p = {
       note: nota.trim(),
       amount: tipo === "Desahogo" ? 0 : f,
@@ -293,13 +278,18 @@ ${nota.trim()}`
         );
       }
       setMensaje(
-        `Listo — quedó guardado en ${MESES[mesPuente]}${anotado ? ", anotado en el Tracker de gastos" : ""} y sumado a tu Balance de ese mes.`,
+        {
+          Gasto: `Listo — tu gasto quedó en el Tracker y sumado al Balance de ${MESES[mesPuente]}.`,
+          Ingreso: `Listo — tu ingreso quedó sumado al Balance de ${MESES[mesPuente]}.`,
+          Desahogo: `Listo — quedó escrito en tu Desahogo de ${MESES[mesPuente]}.`,
+        }[tipo],
       );
-      setVerBalance(true);
+      setVerBalance(tipo !== "Desahogo");
       setNota("");
       setMonto("");
-      setCategoriaSugerida(null);
-      setTipoSugerido(null);
+      setCategoria("Otro");
+      setTipo("Gasto");
+      tocado.current = {};
     } catch {
       setMensaje("No se pudo guardar ahora. Tu texto sigue aquí, inténtalo de nuevo.");
     }
@@ -309,6 +299,7 @@ ${nota.trim()}`
   // van a la galería y suman al Balance. Los gastos se anotan además en el tracker de su mes.
   // Devuelve los movimientos que no se pudieron guardar.
   async function guardarFotos(cambios, movimientos) {
+    await refrescar();
     let dos = (n) => String(n).padStart(2, "0");
     let gastos = movimientos.filter((m) => m.tipo === "Gasto");
     let anotados = anotarEnTracker(gastos, { ...valoresRef.current, ...cambios });
@@ -330,10 +321,18 @@ ${nota.trim()}`
     setEntradas((U) => [...hechas, ...U]);
     setMesGaleria(null);
     let sumas = {};
+    let sumar = (clave, cuanto) => {
+      let total = leerMonto(sumas[clave] ?? valoresRef.current[clave]) + cuanto;
+      sumas[clave] = String(Math.max(0, Math.round(total * 100) / 100));
+    };
+    // Una hoja del tracker en papel también suma, salvo que se guarde el total de ese mes.
+    for (let [m, cuanto] of Object.entries(diferenciaTracker(cambios, valoresRef.current))) {
+      if (cuanto && !(claveBalance("Gasto", m) in cambios)) {
+        sumar(claveBalance("Gasto", m), cuanto);
+      }
+    }
     for (let e of hechas.filter((e) => e.sumado)) {
-      let clave = claveBalance(e.type, e.month);
-      let previo = sumas[clave] ?? valoresRef.current[clave];
-      sumas[clave] = String(Math.round((leerMonto(previo) + e.amount) * 100) / 100);
+      sumar(claveBalance(e.type, e.month), e.amount);
     }
     let filas = Object.assign(
       {},
@@ -346,11 +345,31 @@ ${nota.trim()}`
     }
     return movimientos.filter((_, i) => resultados[i].status === "rejected");
   }
+  // Lo que se escribe en el tracker se refleja en el total de gastos del mes.
+  function cambiarMontoTracker(fila, monto) {
+    let cambios = { [`m${mes}-track-amt${fila}`]: monto };
+    let cuanto = diferenciaTracker(cambios, valoresRef.current)[mes];
+    if (cuanto) {
+      let clave = claveBalance("Gasto", mes);
+      let total = Math.round((leerMonto(valoresRef.current[clave]) + cuanto) * 100) / 100;
+      cambios[clave] = total > 0 ? String(total) : "";
+    }
+    guardarVarios(cambios);
+  }
   async function borrarPolaroid(f) {
     let entrada = entradas.find((p) => p.id === f);
     if (!entrada) {
       return;
     }
+    let aviso = {
+      Gasto: "¿Borrar este gasto? También se quita del Tracker y del Balance.",
+      Ingreso: "¿Borrar este ingreso? También se resta del Balance.",
+      Desahogo: "¿Borrar esta polaroid? Tu texto sigue en el Desahogo del mes.",
+    }[entrada.type];
+    if (!window.confirm(aviso)) {
+      return;
+    }
+    await refrescar();
     try {
       await borrarEntrada(f);
     } catch {
@@ -360,10 +379,14 @@ ${nota.trim()}`
     setMesGaleria(entrada.month);
     setEntradas((p) => p.filter((S) => S.id !== f));
     // Quita del tracker y del Balance del mes lo que esta polaroid había puesto.
-    let quitar = quitarDelTracker(entrada, valoresRef.current);
-    if (entrada.type !== "Desahogo" && entrada.sumado !== false) {
+    let quitar = {};
+    let monto = entrada.amount;
+    if (Number.isInteger(entrada.fila)) {
+      ({ cambios: quitar, monto } = quitarDelTracker(entrada, valoresRef.current));
+    }
+    if (monto && entrada.type !== "Desahogo" && entrada.sumado !== false) {
       let clave = claveBalance(entrada.type, entrada.month);
-      let resto = Math.round((leerMonto(valoresRef.current[clave]) - entrada.amount) * 100) / 100;
+      let resto = Math.round((leerMonto(valoresRef.current[clave]) - monto) * 100) / 100;
       quitar[clave] = resto > 0 ? String(resto) : "";
     }
     if (Object.keys(quitar).length) {
@@ -379,18 +402,12 @@ ${nota.trim()}`
   let ingresosDelMes = entradasDelMes
     .filter((f) => f.type === "Ingreso")
     .reduce((f, p) => f + p.amount, 0);
-  let gastosPorCategoria = CATEGORIAS.map((f) => {
-    let p = entradas
-      .filter((S) => S.type === "Gasto" && S.category === f)
-      .reduce((S, R) => S + R.amount, 0);
-    return {
-      cat: f,
-      total: p,
-    };
-  })
+  let anotado = resumenTracker(valores);
+  let gastosPorCategoria = Object.entries(anotado.porCategoria)
+    .map(([cat, total]) => ({ cat, total }))
     .filter((f) => f.total > 0)
     .sort((f, p) => p.total - f.total);
-  let totalPuente = gastosPorCategoria.reduce((f, p) => f + p.total, 0);
+  let totalAnotado = gastosPorCategoria.reduce((f, p) => f + p.total, 0);
   let balances = MESES.map((f, p) => {
     let S = numero(`m${p}-bal-in`);
     let R = numero(`m${p}-bal-out`);
@@ -402,12 +419,7 @@ ${nota.trim()}`
       out: R,
       save: Q,
       balance: S - R - Q,
-      puenteGasto: entradas
-        .filter((U) => U.month === p && U.type === "Gasto")
-        .reduce((U, ne) => U + ne.amount, 0),
-      puenteIngreso: entradas
-        .filter((U) => U.month === p && U.type === "Ingreso")
-        .reduce((U, ne) => U + ne.amount, 0),
+      enTracker: anotado.porMes[p],
     };
   });
   let totalIngresos = balances.reduce((f, p) => f + p.inn, 0);
@@ -436,6 +448,7 @@ ${nota.trim()}`
   let casilla = (f) => ({ marcada: valores[f] === true, onChange: (p) => guardar(f, p) });
   let diasDelMes = new Date(2027, mes + 1, 0).getDate();
   let huecosIniciales = (new Date(2027, mes, 1).getDay() + 6) % 7;
+  let festivos = festivosDe(mes);
   let celdasCalendario = [
     ...Array(huecosIniciales).fill(null),
     ...Array.from(
@@ -521,34 +534,34 @@ ${nota.trim()}`
       step: 50,
     },
   ];
-  let metaTotal = metasAhorro.reduce((f, p) => f + numero(p.metaKey), 0);
-  let ahorradoTotal = metasAhorro.reduce((f, p) => f + numero(p.savedKey), 0);
+  // Pesos y dólares no se suman: el avance general es el promedio de cada meta.
+  let conMeta = metasAhorro.filter((f) => numero(f.metaKey) > 0);
+  let avanceAhorro = conMeta.length
+    ? Math.round(
+        conMeta.reduce(
+          (f, p) => f + Math.min(100, (numero(p.savedKey) / numero(p.metaKey)) * 100),
+          0,
+        ) / conMeta.length,
+      )
+    : 0;
+  let ahorroEn = (moneda) => {
+    let suyas = conMeta.filter((f) => f.prefix === moneda);
+    let suma = (clave) => formato(suyas.reduce((f, p) => f + numero(p[clave]), 0));
+    return suyas.length ? `${moneda} ${suma("savedKey")} de ${moneda} ${suma("metaKey")}` : null;
+  };
   let mesesPositivos = balances.filter((f) => f.balance > 0).length;
   let mesesNegativos = balances.filter((f) => f.balance < 0).length;
   let mesesConAhorro = balances.filter((f) => f.save > 0).length;
-  let categoriaTop = gastosPorCategoria[0]?.cat || "Comida";
-  let mejoresMeses = [...balances].sort((f, p) => p.balance - f.balance).slice(0, 3);
+  let categoriaTop = gastosPorCategoria[0]?.cat;
+  let hayDatos = balances.some((f) => f.inn || f.out || f.save);
+  let mejoresMeses = balances
+    .filter((f) => f.balance > 0)
+    .sort((f, p) => p.balance - f.balance)
+    .slice(0, 3);
   let mesesPorMejorar = balances
     .filter((f) => f.balance < 0)
     .sort((f, p) => f.balance - p.balance)
     .slice(0, 3);
-  let etiquetas = {
-    Comida: "Comida / Supermercado",
-    Gustitos: "Gustitos / Shopping",
-    Casa: "Casa / Alquiler / Servicios",
-    Transporte: "Transporte",
-    Ocio: "Ocio / Salidas",
-    Belleza: "Belleza",
-    Salud: "Salud",
-  };
-  let gastosEtiquetados = Object.keys(etiquetas).map((f) => ({
-    name: etiquetas[f],
-    total: entradas
-      .filter((p) => p.type === "Gasto" && p.category === f)
-      .reduce((p, S) => p + S.amount, 0),
-  }));
-  let totalEtiquetado = gastosEtiquetados.reduce((f, p) => f + p.total, 0);
-  let top3 = [...gastosEtiquetados].sort((f, p) => p.total - f.total).slice(0, 3);
   return (
     <div
       data-safe-area-inset-root
@@ -857,35 +870,6 @@ ${nota.trim()}`
                     className="w-full bg-[#FFF8E8] border border-[#22443A]/25 rounded-2xl p-4 text-[15px] [overflow-wrap:anywhere]"
                   />
                 </label>
-                {categoriaSugerida && (
-                  <div className="mt-3 bg-[#FFD93D]/50 border border-[#22443A]/25 rounded-2xl p-3 flex flex-wrap items-center gap-2 justify-between">
-                    <p className="text-sm font-semibold [overflow-wrap:anywhere]">
-                      {"Creo que es "}
-                      <b>{categoriaSugerida}</b>
-                      {tipoSugerido ? (
-                        <>
-                          {" · "}
-                          {tipoSugerido}
-                        </>
-                      ) : null}
-                      {" — ¿correcto?"}
-                    </p>
-                    <span className="flex gap-2">
-                      <button
-                        onClick={() => confirmarSugerencia(true)}
-                        className="bg-[#22443A] text-white px-4 py-2 rounded-full text-sm font-bold"
-                      >
-                        Sí
-                      </button>
-                      <button
-                        onClick={() => confirmarSugerencia(false)}
-                        className="bg-white border px-4 py-2 rounded-full text-sm font-bold"
-                      >
-                        No
-                      </button>
-                    </span>
-                  </div>
-                )}
                 <div className="grid sm:grid-cols-2 gap-4 mt-4">
                   <label className="block min-w-0">
                     <span className="block text-[12px] font-bold tracking-wide uppercase text-[#22443A] mb-1">
@@ -895,7 +879,10 @@ ${nota.trim()}`
                       <span className="text-[#22443A] font-bold mr-1">RD$</span>
                       <input
                         value={monto}
-                        onChange={(f) => setMonto(f.target.value)}
+                        onChange={(f) => {
+                          tocado.current.monto = true;
+                          setMonto(f.target.value);
+                        }}
                         inputMode="decimal"
                         placeholder="Ej. 1500"
                         className="w-full min-w-0 py-2.5 bg-transparent border-0 text-[15px]"
@@ -911,10 +898,12 @@ ${nota.trim()}`
                     </span>
                     <select
                       value={categoria}
-                      onChange={(f) => setCategoria(f.target.value)}
+                      onChange={(f) => {
+                        tocado.current.categoria = true;
+                        setCategoria(f.target.value);
+                      }}
                       className="w-full rounded-xl border border-[#22443A]/25 bg-white px-3 py-2.5 text-[15px]"
                     >
-                      <option value="">Elige categoría…</option>
                       {CATEGORIAS.map((f) => (
                         <option key={f} value={f}>
                           {f}
@@ -945,7 +934,13 @@ ${nota.trim()}`
                     </span>
                     <select
                       value={tipo}
-                      onChange={(f) => setTipo(f.target.value)}
+                      onChange={(f) => {
+                        tocado.current.tipo = true;
+                        setTipo(f.target.value);
+                        if (f.target.value === "Ingreso" && !tocado.current.categoria) {
+                          setCategoria("Sueldo");
+                        }
+                      }}
                       className="w-full rounded-xl border border-[#22443A]/25 bg-white px-3 py-2.5 text-[15px]"
                     >
                       <option value="Gasto">Gasto</option>
@@ -955,9 +950,8 @@ ${nota.trim()}`
                   </label>
                 </div>
                 <p className="text-xs mt-3 text-black/60">
-                  Palabras que detecto: supermercado → Comida · gasolina / uber → Transporte ·
-                  alquiler → Casa · salón / uñas → Belleza · ropa → Gustitos · tarjeta → Deudas ·
-                  cine → Ocio · sueldo → Sueldo.
+                  Relleno el monto, la categoría y el tipo mientras escribes. Revísalos antes de
+                  guardar.
                 </p>
                 <button
                   onClick={pasarAMiMes}
@@ -1186,7 +1180,7 @@ ${nota.trim()}`
                       <th className="px-1 py-2 md:p-3 text-left">Gastos</th>
                       <th className="hidden md:table-cell p-3 text-left">Ahorro</th>
                       <th className="px-1 py-2 md:p-3 text-left">Balance</th>
-                      <th className="hidden md:table-cell p-3 text-left">Puente · Gastos</th>
+                      <th className="hidden md:table-cell p-3 text-left">En el Tracker</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1228,7 +1222,7 @@ ${nota.trim()}`
                         </td>
                         <td className="hidden md:table-cell p-2">
                           <span className="hidden md:inline">RD$ </span>
-                          {formato(f.puenteGasto)}
+                          {formato(f.enTracker)}
                         </td>
                       </tr>
                     ))}
@@ -1256,7 +1250,7 @@ ${nota.trim()}`
                       </td>
                       <td className="hidden md:table-cell p-2">
                         <span className="hidden md:inline">RD$ </span>
-                        {formato(totalPuente)}
+                        {formato(totalAnotado)}
                       </td>
                     </tr>
                   </tfoot>
@@ -1267,16 +1261,16 @@ ${nota.trim()}`
               <article className="bg-white rounded-3xl border p-5">
                 <h3 className="serif text-3xl">¿En qué se te fue el dinero?</h3>
                 <p className="text-sm mt-1">
-                  {"Gastos del Puente, por categoría. Total: "}
+                  {"Todo lo anotado en tus Trackers, por categoría. Total: "}
                   <b>
                     {"RD$ "}
-                    {formato(totalPuente)}
+                    {formato(totalAnotado)}
                   </b>
                 </p>
                 {gastosPorCategoria.length === 0 ? (
                   <p className="text-sm mt-4">
-                    Aún no tienes gastos en el Puente. Cuando pases una nota con “Pasar a mi mes”,
-                    aquí aparecerá por categoría.
+                    Aún no tienes gastos anotados. Los que pases por el Puente o escribas en el
+                    Tracker de un mes aparecerán aquí.
                   </p>
                 ) : (
                   <div className="space-y-3 mt-4">
@@ -1290,14 +1284,14 @@ ${nota.trim()}`
                               {formato(p)}
                             </b>
                             {" · "}
-                            {totalPuente > 0 ? Math.round((p / totalPuente) * 100) : 0}%
+                            {totalAnotado > 0 ? Math.round((p / totalAnotado) * 100) : 0}%
                           </span>
                         </div>
                         <div className="h-3 bg-[#D4E2D4] rounded-full overflow-hidden mt-1">
                           <div
                             className="h-full bg-[#FFD93D]"
                             style={{
-                              width: `${totalPuente > 0 ? (p / totalPuente) * 100 : 0}%`,
+                              width: `${totalAnotado > 0 ? (p / totalAnotado) * 100 : 0}%`,
                             }}
                           />
                         </div>
@@ -1363,6 +1357,9 @@ ${nota.trim()}`
               <article className="bg-white rounded-3xl border p-5">
                 <h3 className="serif text-3xl">Tus mejores meses</h3>
                 <p className="text-sm mt-1">Top 3 con más balance positivo.</p>
+                {mejoresMeses.length === 0 && (
+                  <p className="text-sm mt-3">Aún no hay meses en positivo.</p>
+                )}
                 <div className="space-y-2 mt-4">
                   {mejoresMeses.map((f, p) => (
                     <div
@@ -1384,7 +1381,9 @@ ${nota.trim()}`
                 <h3 className="serif text-3xl">Meses para mejorar</h3>
                 {mesesPorMejorar.length === 0 ? (
                   <p className="text-sm mt-3 font-semibold bg-[#D4E2D4]/70 rounded-xl p-3">
-                    ¡Ningún mes en negativo! Lo estás haciendo increíble.
+                    {hayDatos
+                      ? "¡Ningún mes en negativo! Lo estás haciendo increíble."
+                      : "Cuando llenes tus Balances, aquí verás los meses que necesitan atención."}
                   </p>
                 ) : (
                   <div className="space-y-2 mt-4">
@@ -1406,55 +1405,6 @@ ${nota.trim()}`
                 )}
               </article>
             </div>
-            <article className="bg-white rounded-3xl border p-5 sm:p-6 mt-4">
-              <h3 className="serif text-3xl">¿En qué se te fue el dinero?</h3>
-              <p className="text-sm mt-1">
-                {
-                  "Desglose automático por categorías — suma del tracker + Puente. Calculado solo. Total: "
-                }
-                <b>
-                  {"RD$ "}
-                  {formato(totalEtiquetado)}
-                </b>
-              </p>
-              {totalEtiquetado === 0 ? (
-                <p className="text-sm mt-4">
-                  Aún no hay gastos por categoría. Pasa una nota por el Puente y aquí aparecerá.
-                </p>
-              ) : (
-                <div className="space-y-3 mt-4">
-                  {gastosEtiquetados.map((f) => (
-                    <div key={f.name}>
-                      <div className="flex justify-between gap-3 text-sm">
-                        <span className="font-bold [overflow-wrap:anywhere]">
-                          {f.name} {top3[0]?.name === f.name ? "· Top 3 ⭐" : ""}
-                        </span>
-                        <span>
-                          <b>
-                            {"RD$ "}
-                            {formato(f.total)}
-                          </b>
-                          {" · "}
-                          {totalEtiquetado > 0 ? Math.round((f.total / totalEtiquetado) * 100) : 0}%
-                        </span>
-                      </div>
-                      <div className="h-3 bg-[#D4E2D4] rounded-full overflow-hidden mt-1">
-                        <div
-                          className="h-full bg-[#22443A]"
-                          style={{
-                            width: `${totalEtiquetado > 0 ? (f.total / totalEtiquetado) * 100 : 0}%`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <p className="text-xs mt-3">
-                {"Top 3 destacados: "}
-                {top3.map((f) => f.name).join(" · ")}
-              </p>
-            </article>
             <article className="bg-white rounded-3xl border p-5 sm:p-6 mt-4">
               <h3 className="serif text-3xl sm:text-4xl">Mi cierre escrito · 2027</h3>
               <p className="text-sm mt-1 mb-5">Escribe tu cierre. Se guarda automáticamente.</p>
@@ -1511,14 +1461,9 @@ ${nota.trim()}`
             </article>
             <div className="mt-4 bg-[#FFD93D] border-2 border-[#1E1E1E] rounded-3xl p-5 sm:p-6">
               <p className="serif text-2xl leading-snug">
-                {"Tuviste "}
-                {mesesPositivos}
-                {" meses en positivo y "}
-                {mesesNegativos}
-                {" en negativo. Tu balance final es de RD$ "}
-                {formato(balanceFinal)}
-                {". Tu categoría donde más gastaste fue "}
-                {categoriaTop}. Recuerda: cerraste cuidándote, y eso ya es abundancia. — Rosaura
+                {hayDatos
+                  ? `Tuviste ${mesesPositivos} ${mesesPositivos === 1 ? "mes" : "meses"} en positivo y ${mesesNegativos} en negativo. Tu balance final es de RD$ ${formato(balanceFinal)}.${categoriaTop ? ` Donde más gastaste fue en ${categoriaTop}.` : ""} Recuerda: cerraste cuidándote, y eso ya es abundancia. — Rosaura`
+                  : "Aquí verás el resumen de tu año cuando empieces a llenar tus meses. — Rosaura"}
               </p>
               <div className="flex flex-wrap gap-2 mt-4">
                 <button
@@ -1873,15 +1818,20 @@ ${nota.trim()}`
             <div className="mt-4 bg-[#22443A] text-white rounded-3xl p-5 sm:p-6">
               <p className="text-xs font-bold tracking-[.25em] text-[#FFD93D]">TERMÓMETRO ANUAL</p>
               <h3 className="serif text-3xl sm:text-4xl mt-2">
-                Llevas ${formato(ahorradoTotal)}
-                {" de $"}
-                {formato(metaTotal > 0 ? metaTotal : 6500)}. Cada aporte es una semilla.
+                {conMeta.length
+                  ? `Vas por el ${avanceAhorro}%. Cada aporte es una semilla.`
+                  : "Pon tu primera meta y aquí verás tu avance."}
               </h3>
+              {conMeta.length > 0 && (
+                <p className="mt-2">
+                  Llevas {[ahorroEn("RD$"), ahorroEn("US$")].filter(Boolean).join(" y ")}.
+                </p>
+              )}
               <div className="h-4 bg-white/20 rounded-full overflow-hidden mt-4">
                 <div
                   className="h-full bg-[#FFD93D]"
                   style={{
-                    width: `${metaTotal > 0 ? Math.min(100, Math.round((ahorradoTotal / metaTotal) * 100)) : 0}%`,
+                    width: `${avanceAhorro}%`,
                   }}
                 />
               </div>
@@ -1916,166 +1866,16 @@ ${nota.trim()}`
                 Vision Board Financiero
               </h2>
               <p className="text-sm mt-3 max-w-2xl text-white/85">
-                Arrastra una pegatina al tablero o, en móvil, mantenla seleccionada y toca el
-                destino. Queda pegada en tu agenda y la puedes mover.
+                Pega aquí lo que quieres lograr este año. Queda guardado en tu agenda.
               </p>
             </div>
-            <div
-              ref={visionRef}
-              onDragOver={(f) => f.preventDefault()}
-              onDrop={(f) => {
-                f.preventDefault();
-                let p = f.dataTransfer.getData("text/vision-index");
-                if (p !== "") {
-                  let S = PEGATINAS[Number(p)];
-                  if (S) {
-                    let R = f.currentTarget.getBoundingClientRect();
-                    let Q = Math.max(0, Math.min(88, ((f.clientX - R.left) / R.width) * 100));
-                    let U = Math.max(0, Math.min(84, ((f.clientY - R.top) / R.height) * 100));
-                    guardarVision([
-                      ...visionPegadas,
-                      {
-                        id: `s${Date.now()}`,
-                        label: S.label,
-                        emoji: S.emoji,
-                        x: Q,
-                        y: U,
-                        color: colorPegatina,
-                      },
-                    ]);
-                  }
-                  return;
-                }
-                if (arrastrando) {
-                  let S = f.currentTarget.getBoundingClientRect();
-                  let R = Math.max(0, Math.min(88, ((f.clientX - S.left) / S.width) * 100));
-                  let Q = Math.max(0, Math.min(84, ((f.clientY - S.top) / S.height) * 100));
-                  guardarVision(
-                    visionPegadas.map((U) =>
-                      U.id === arrastrando
-                        ? {
-                            ...U,
-                            x: R,
-                            y: Q,
-                          }
-                        : U,
-                    ),
-                  );
-                  setArrastrando(null);
-                }
-              }}
-              onClick={(f) => {
-                if (visionElegida) {
-                  pegarEnTablero(visionRef.current, f, visionPegadas, guardarVision, visionElegida);
-                }
-              }}
-              className="relative mt-4 min-h-[340px] rounded-3xl border-2 border-dashed border-[#22443A]/50 bg-[#F5EFE6] p-4 overflow-hidden"
-            >
-              {visionPegadas.length === 0 && (
-                <p className="absolute inset-0 flex items-center justify-center text-center px-6 pointer-events-none text-[#22443A] font-semibold">
-                  Suelta aquí tus pegatinas de sueños: casita, viaje, libertad.
-                  <br />
-                  Quedan pegadas en tu agenda.
-                </p>
-              )}
-              {visionPegadas.map((f) => (
-                <div
-                  key={f.id}
-                  draggable
-                  onDragStart={(p) => {
-                    setArrastrando(f.id);
-                    p.dataTransfer.setData("text/vision-move", f.id);
-                  }}
-                  className="absolute cursor-grab active:cursor-grabbing select-none"
-                  style={{
-                    left: `${f.x}%`,
-                    top: `${f.y}%`,
-                  }}
-                >
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-bold shadow border-2 border-[#1E1E1E]"
-                    style={{
-                      background: f.color === "#FFF8E8" ? "#FFF8E8" : f.color,
-                      color: f.color === "#1E1E1E" || f.color === "#22443A" ? "#FFF8E8" : "#1E1E1E",
-                    }}
-                  >
-                    <span className="text-lg">{f.emoji}</span>
-                    {f.label}
-                  </span>
-                  <button
-                    onClick={(p) => {
-                      p.stopPropagation();
-                      guardarVision(visionPegadas.filter((S) => S.id !== f.id));
-                    }}
-                    aria-label={`Quitar ${f.label}`}
-                    className="ml-1 bg-white text-[#1E1E1E] rounded-full w-5 h-5 text-xs font-bold border"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-            <p className="text-xs mt-2">
-              En móvil: elige una pegatina abajo y luego toca el tablero donde quieres pegarla.
-            </p>
             <div className="mt-4 bg-white rounded-3xl border p-5">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <h3 className="serif text-3xl">Pegatinas · Arrastra</h3>
-                <span className="text-xs font-bold">
-                  {visionPegadas.length}
-                  {" pegadas"}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2 mt-4">
-                {PEGATINAS.map((f, p) => (
-                  <button
-                    key={f.label}
-                    draggable
-                    onDragStart={(S) => {
-                      S.dataTransfer.setData("text/vision-index", String(p));
-                      setVisionElegida(f);
-                    }}
-                    onClick={() => setVisionElegida(f)}
-                    className={`px-3 py-2 rounded-full border-2 text-sm font-bold ${visionElegida?.label === f.label ? "bg-[#FFD93D] border-[#1E1E1E]" : "bg-[#FFF8E8] border-[#22443A]/25"}`}
-                  >
-                    <span className="mr-1">{f.emoji}</span>
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 mt-4">
-                <span className="text-xs font-bold uppercase">Colores rápidos:</span>
-                {COLORES.map((f) => (
-                  <button
-                    key={f.hex}
-                    onClick={() => setColorPegatina(f.hex)}
-                    aria-label={f.name}
-                    className={`w-9 h-9 rounded-full border-2 ${colorPegatina === f.hex ? "border-[#1E1E1E] scale-110" : "border-white shadow"}`}
-                    style={{
-                      background: f.hex,
-                    }}
-                  />
-                ))}
-                <span className="text-xs ml-1">
-                  {COLORES.find((f) => f.hex === colorPegatina)?.name}
-                </span>
-                <button
-                  onClick={() => {
-                    if (visionPegadas.length > 0) {
-                      guardarVision(visionPegadas.slice(0, -1));
-                    }
-                  }}
-                  className="ml-2 px-4 py-2 rounded-full text-sm font-bold bg-white border-2"
-                >
-                  Deshacer
-                </button>
-                <button
-                  onClick={() => guardarVision([])}
-                  className="px-4 py-2 rounded-full text-sm font-bold bg-white border-2"
-                >
-                  Limpiar
-                </button>
-              </div>
+              <Tablero
+                pegatinas={guardado("vision-placed", [])}
+                onChange={(f) => guardar("vision-placed", JSON.stringify(f))}
+                vacio="Pega aquí tus sueños: casita, viaje, libertad."
+                alto="min-h-[340px]"
+              />
             </div>
             <p className="mt-4 bg-[#FFD93D]/50 border border-[#22443A]/20 rounded-2xl p-4 text-sm font-semibold">
               Rosaura dice: No hay gasto malo si fue consciente. Registra sin culpa, celebra cada
@@ -2100,133 +1900,31 @@ ${nota.trim()}`
             <article className="bg-white rounded-3xl border p-5 sm:p-6 mt-4">
               <h3 className="serif text-3xl">Lienzo para dibujar</h3>
               <div className="mt-4">
-                <Lienzo />
+                {cargado && (
+                  <Lienzo
+                    inicial={guardado("rincon-dibujo", [])}
+                    onGuardar={(f) => guardar("rincon-dibujo", f)}
+                  />
+                )}
               </div>
             </article>
             <article className="bg-white rounded-3xl border p-5 sm:p-6 mt-4">
               <h3 className="serif text-3xl">Colorea tu alcancía</h3>
               <div className="mt-4">
-                <ColorearAlcancia />
+                <ColorearAlcancia
+                  colores={guardado("rincon-alcancia", {})}
+                  onChange={(f) => guardar("rincon-alcancia", JSON.stringify(f))}
+                />
               </div>
             </article>
             <article className="bg-white rounded-3xl border p-5 sm:p-6 mt-4">
-              <h3 className="serif text-3xl">Pegatinas · Arrastra aquí también</h3>
-              <p className="text-sm mt-1">
-                Elige una pegatina y toca el tablero para pegarla. Arrastra las pegadas para
-                moverlas.
-              </p>
-              <div className="flex flex-wrap gap-2 mt-4">
-                {PEGATINAS.map((f, p) => (
-                  <button
-                    key={f.label}
-                    draggable
-                    onDragStart={(S) => {
-                      S.dataTransfer.setData("text/creative-index", String(p));
-                      setCreativaElegida(f);
-                    }}
-                    onClick={() => setCreativaElegida(f)}
-                    className={`px-3 py-2 rounded-full border-2 text-sm font-bold ${creativaElegida?.label === f.label ? "bg-[#FFD93D] border-[#1E1E1E]" : "bg-[#FFF8E8] border-[#22443A]/25"}`}
-                  >
-                    <span className="mr-1">{f.emoji}</span>
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-              <div
-                ref={creativoRef}
-                onDragOver={(f) => f.preventDefault()}
-                onDrop={(f) => {
-                  f.preventDefault();
-                  let p = f.dataTransfer.getData("text/creative-index");
-                  let S = f.currentTarget.getBoundingClientRect();
-                  let R = Math.max(0, Math.min(88, ((f.clientX - S.left) / S.width) * 100));
-                  let Q = Math.max(0, Math.min(84, ((f.clientY - S.top) / S.height) * 100));
-                  if (p !== "") {
-                    let U = PEGATINAS[Number(p)];
-                    if (U) {
-                      setCreativas([
-                        ...creativas,
-                        {
-                          id: `c${Date.now()}`,
-                          label: U.label,
-                          emoji: U.emoji,
-                          x: R,
-                          y: Q,
-                          color: colorPegatina,
-                        },
-                      ]);
-                    }
-                  }
-                }}
-                onClick={(f) => {
-                  if (creativaElegida) {
-                    pegarEnTablero(
-                      creativoRef.current,
-                      f,
-                      creativas,
-                      setCreativas,
-                      creativaElegida,
-                    );
-                  }
-                }}
-                className="relative mt-4 min-h-[220px] rounded-3xl border-2 border-dashed border-[#22443A]/40 bg-[#F5EFE6] p-4 overflow-hidden"
-              >
-                {creativas.length === 0 && (
-                  <p className="absolute inset-0 flex items-center justify-center text-center px-6 text-[#22443A] font-semibold pointer-events-none">
-                    Pega aquí cómo te sentiste este mes.
-                  </p>
-                )}
-                {creativas.map((f) => (
-                  <div
-                    key={f.id}
-                    className="absolute select-none"
-                    style={{
-                      left: `${f.x}%`,
-                      top: `${f.y}%`,
-                    }}
-                  >
-                    <span
-                      className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-bold shadow border-2 border-[#1E1E1E]"
-                      style={{
-                        background: f.color,
-                        color:
-                          f.color === "#1E1E1E" || f.color === "#22443A" ? "#FFF8E8" : "#1E1E1E",
-                      }}
-                    >
-                      <span className="text-lg">{f.emoji}</span>
-                      {f.label}
-                    </span>
-                    <button
-                      onClick={(p) => {
-                        p.stopPropagation();
-                        setCreativas(creativas.filter((S) => S.id !== f.id));
-                      }}
-                      aria-label={`Quitar ${f.label}`}
-                      className="ml-1 bg-white rounded-full w-5 h-5 text-xs font-bold border"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <div className="flex gap-2 mt-3">
-                <button
-                  onClick={() => {
-                    if (creativas.length > 0) {
-                      setCreativas(creativas.slice(0, -1));
-                    }
-                  }}
-                  className="px-4 py-2 rounded-full text-sm font-bold bg-white border-2"
-                >
-                  Deshacer
-                </button>
-                <button
-                  onClick={() => setCreativas([])}
-                  className="px-4 py-2 rounded-full text-sm font-bold bg-white border-2"
-                >
-                  Limpiar
-                </button>
-              </div>
+              <h3 className="serif text-3xl mb-4">¿Cómo te sentiste?</h3>
+              <Tablero
+                pegatinas={guardado("rincon-pegatinas", [])}
+                onChange={(f) => guardar("rincon-pegatinas", JSON.stringify(f))}
+                vacio="Pega aquí cómo te sentiste este mes."
+                alto="min-h-[260px]"
+              />
             </article>
             <p className="mt-4 bg-[#FFD93D]/50 border border-[#22443A]/20 rounded-2xl p-4 text-sm font-semibold">
               Idea Rosaura: Cada mes pega un sticker de cómo te sentiste. Al final del año tendrás
@@ -2339,10 +2037,7 @@ ${nota.trim()}`
                     (ne, ot) => ot + 1,
                   ),
                 ];
-                let U =
-                  [[1, 6, 21, 26], [27], [25, 26], [], [1, 27], [], [], [16], [24], [], [6], [25]][
-                    p
-                  ] || [];
+                let U = festivosDe(p);
                 return (
                   <article
                     key={f}
@@ -2367,7 +2062,7 @@ ${nota.trim()}`
                         ) : (
                           <span
                             key={ot}
-                            className={`h-5 sm:h-7 rounded sm:rounded-md flex items-center justify-center text-[10px] sm:text-xs ${U.includes(ne) ? "bg-[#FFD93D] text-[#1E1E1E] font-extrabold border border-[#1E1E1E]" : "bg-[#F5EFE6] text-[#1E1E1E]"}`}
+                            className={`h-5 sm:h-7 rounded sm:rounded-md flex items-center justify-center text-[10px] sm:text-xs ${U.has(ne) ? "bg-[#FFD93D] text-[#1E1E1E] font-extrabold border border-[#1E1E1E]" : "bg-[#F5EFE6] text-[#1E1E1E]"}`}
                           >
                             {ne}
                           </span>
@@ -2625,7 +2320,7 @@ ${nota.trim()}`
                       length: 10,
                     },
                     (f, p) => valores[`debt-${p}-done`] === true,
-                  ).length
+                  ).filter(Boolean).length
                 }
                 {" de 10 deudas pagadas."}
               </b>
@@ -2778,8 +2473,8 @@ ${nota.trim()}`
                           key={p}
                           onClick={() => setDiaElegido(f)}
                           aria-pressed={diaElegido === f}
-                          aria-label={`Día ${f}${texto(`cal-${mes}-${f}`) ? ", con nota" : ""}`}
-                          className={`h-11 rounded-lg text-[15px] ${texto(`cal-${mes}-${f}`) ? "bg-[#FFD93D] font-bold" : "bg-[#F5EFE6]"} ${diaElegido === f ? "ring-2 ring-[#22443A]" : ""}`}
+                          aria-label={`Día ${f}${festivos.has(f) ? `, ${festivos.get(f)}` : ""}${texto(`cal-${mes}-${f}`) ? ", con nota" : ""}`}
+                          className={`h-11 rounded-lg text-[15px] ${texto(`cal-${mes}-${f}`) ? "bg-[#FFD93D] font-bold" : festivos.has(f) ? "bg-[#D4E2D4] font-bold" : "bg-[#F5EFE6]"} ${diaElegido === f ? "ring-2 ring-[#22443A]" : ""}`}
                         >
                           {f}
                         </button>
@@ -2789,6 +2484,7 @@ ${nota.trim()}`
                   {diaElegido && diaElegido <= diasDelMes ? (
                     <label className="block mt-4 font-bold">
                       {diaElegido} de {MESES[mes].toLowerCase()}
+                      {festivos.has(diaElegido) && ` · ${festivos.get(diaElegido)}`}
                       <textarea
                         value={texto(`cal-${mes}-${diaElegido}`)}
                         onChange={(S) => guardar(`cal-${mes}-${diaElegido}`, S.target.value)}
@@ -2802,7 +2498,10 @@ ${nota.trim()}`
                   )}
                   <ul className="mt-2">
                     {celdasCalendario
-                      .filter((f) => f && f !== diaElegido && texto(`cal-${mes}-${f}`))
+                      .filter(
+                        (f) =>
+                          f && f !== diaElegido && (texto(`cal-${mes}-${f}`) || festivos.has(f)),
+                      )
                       .map((f) => (
                         <li key={f} className="border-t border-black/10">
                           <button
@@ -2811,7 +2510,9 @@ ${nota.trim()}`
                           >
                             <b className="w-6 shrink-0">{f}</b>
                             <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                              {texto(`cal-${mes}-${f}`)}
+                              {[festivos.get(f), texto(`cal-${mes}-${f}`)]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </span>
                           </button>
                         </li>
@@ -2823,8 +2524,14 @@ ${nota.trim()}`
                     f === null ? (
                       <div key={p} className="min-h-[74px] bg-[#F5EFE6]/50 rounded-lg" />
                     ) : (
-                      <div key={p} className="min-h-[74px] border rounded-lg p-1 bg-white">
+                      <div
+                        key={p}
+                        className={`min-h-[74px] border rounded-lg p-1 ${festivos.has(f) ? "bg-[#D4E2D4]" : "bg-white"}`}
+                      >
                         <b className="text-xs">{f}</b>
+                        {festivos.has(f) && (
+                          <span className="block text-[11px] leading-tight">{festivos.get(f)}</span>
+                        )}
                         <textarea
                           value={texto(`cal-${mes}-${f}`)}
                           onChange={(S) => guardar(`cal-${mes}-${f}`, S.target.value)}
@@ -2931,7 +2638,8 @@ ${nota.trim()}`
                             <td className="md:p-2">
                               <input
                                 value={texto(`m${mes}-track-amt${p}`)}
-                                onChange={(S) => guardar(`m${mes}-track-amt${p}`, S.target.value)}
+                                onChange={(S) => cambiarMontoTracker(p, S.target.value)}
+                                inputMode="decimal"
                                 placeholder="0"
                                 className="w-full bg-transparent border-b border-black/10 py-1"
                               />
@@ -2939,12 +2647,19 @@ ${nota.trim()}`
                             <td
                               className={`md:p-2 col-start-2 col-span-2 ${texto(`m${mes}-track-concept${p}`) || texto(`m${mes}-track-amt${p}`) || texto(`m${mes}-track-cat${p}`) ? "" : "hidden md:table-cell"}`}
                             >
-                              <input
+                              <select
+                                aria-label={`Categoría de la fila ${p + 1}`}
                                 value={texto(`m${mes}-track-cat${p}`)}
                                 onChange={(S) => guardar(`m${mes}-track-cat${p}`, S.target.value)}
-                                placeholder="Categoría"
                                 className="w-full bg-transparent border-b border-black/10 py-1"
-                              />
+                              >
+                                <option value="">Categoría</option>
+                                {[...new Set([...CATEGORIAS, texto(`m${mes}-track-cat${p}`)])]
+                                  .filter((S) => S && S !== "Sueldo")
+                                  .map((S) => (
+                                    <option key={S}>{S}</option>
+                                  ))}
+                              </select>
                             </td>
                           </tr>
                         ),
@@ -2966,6 +2681,20 @@ ${nota.trim()}`
                   <Campo {...campo(`m${mes}-bal-out`)} label="Total gastos" moneyPrefix="RD$" />
                   <Campo {...campo(`m${mes}-bal-save`)} label="Total ahorro" moneyPrefix="RD$" />
                 </div>
+                {totalTracker > balGastos && (
+                  <div className="mt-4 bg-[#FFD93D]/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm">
+                      Tu Tracker suma <b>RD$ {formato(totalTracker)}</b>, más que este total de
+                      gastos.
+                    </p>
+                    <button
+                      onClick={() => guardar(`m${mes}-bal-out`, String(totalTracker))}
+                      className="bg-[#22443A] text-white font-bold px-4 py-2 rounded-full text-sm"
+                    >
+                      Usar RD$ {formato(totalTracker)}
+                    </button>
+                  </div>
+                )}
                 <div className="mt-5 grid sm:grid-cols-2 gap-4">
                   <div className="bg-[#F5EFE6] rounded-2xl p-4">
                     <p className="text-xs font-bold uppercase">Balance</p>

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { COLORES_DIBUJO } from "../data";
 
-export default function Lienzo() {
+const MAXIMO = 300_000; // letras de JSON: unos cientos de trazos
+
+export default function Lienzo({ inicial, onGuardar }) {
   let canvasRef = useRef(null);
-  let trazos = useRef([]);
+  let trazos = useRef(inicial);
   let trazoActual = useRef(null);
   let [color, setColor] = useState("#22443A");
   let [grosor, setGrosor] = useState(5);
@@ -44,8 +46,8 @@ export default function Lienzo() {
     let h = canvasRef.current;
     let g = h.getBoundingClientRect();
     return {
-      x: ((s.clientX - g.left) * h.width) / g.width,
-      y: ((s.clientY - g.top) * h.height) / g.height,
+      x: Math.round(((s.clientX - g.left) * h.width) / g.width),
+      y: Math.round(((s.clientY - g.top) * h.height) / g.height),
     };
   };
   let empezar = (s) => {
@@ -62,7 +64,12 @@ export default function Lienzo() {
     if (!trazoActual.current) {
       return;
     }
-    trazoActual.current.points.push(posicion(s));
+    let punto = posicion(s);
+    let previo = trazoActual.current.points.at(-1);
+    if (Math.hypot(punto.x - previo.x, punto.y - previo.y) < 3) {
+      return;
+    }
+    trazoActual.current.points.push(punto);
     trazos.current = [
       ...trazos.current.filter((g) => g !== trazoActual.current),
       trazoActual.current,
@@ -78,9 +85,19 @@ export default function Lienzo() {
       }
       trazoActual.current = null;
       repintar();
+      let texto = JSON.stringify(trazos.current);
+      if (texto.length <= MAXIMO) {
+        onGuardar(texto);
+      } else {
+        setAviso("El dibujo ya es muy grande para guardarse solo. Descárgalo con “Guardar PNG”.");
+      }
     }
   };
   let limpiar = () => {
+    if (!window.confirm("¿Borrar todo el dibujo?")) {
+      return;
+    }
+    onGuardar("");
     trazos.current = [];
     repintar();
     setAviso("Lienzo limpio. Dibuja de nuevo.");
@@ -175,9 +192,7 @@ export default function Lienzo() {
           aria-label="Lienzo para dibujar"
         />
       </div>
-      <p className="text-sm mt-2">
-        Dibuja con mouse o dedo. Tus doodles quedan guardados con “Guardar PNG”.
-      </p>
+      <p className="text-sm mt-2">Dibuja con mouse o dedo. Se guarda solo en tu agenda.</p>
       {aviso && (
         <p className="text-sm font-semibold bg-[#D4E2D4]/70 rounded-xl p-3 mt-2">{aviso}</p>
       )}

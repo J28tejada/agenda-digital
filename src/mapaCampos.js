@@ -21,6 +21,7 @@ export const CATEGORIAS = [
   "Transporte",
   "Casa",
   "Belleza",
+  "Salud",
   "Gustitos",
   "Deudas",
   "Ocio",

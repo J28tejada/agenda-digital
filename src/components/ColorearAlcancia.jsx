@@ -1,22 +1,20 @@
 import { useState } from "react";
 import { COLORES_DIBUJO } from "../data";
 
-export default function ColorearAlcancia() {
-  let [partes, setPartes] = useState({
-    body: "#FFF8E8",
-    ear: "#FFF8E8",
-    snout: "#FFF8E8",
-    leg: "#FFF8E8",
-    tail: "#FFF8E8",
-    coin: "#FFD93D",
-  });
+const SIN_COLOREAR = {
+  body: "#FFF8E8",
+  ear: "#FFF8E8",
+  snout: "#FFF8E8",
+  leg: "#FFF8E8",
+  tail: "#FFF8E8",
+  coin: "#FFD93D",
+};
+
+export default function ColorearAlcancia({ colores, onChange }) {
+  let partes = { ...SIN_COLOREAR, ...colores };
   let [color, setColor] = useState("#22443A");
-  let relleno = (o) => partes[o] || "#FFF8E8";
-  let pintar = (o) =>
-    setPartes((c) => ({
-      ...c,
-      [o]: color,
-    }));
+  let relleno = (o) => partes[o];
+  let pintar = (o) => onChange({ ...partes, [o]: color });
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -33,16 +31,7 @@ export default function ColorearAlcancia() {
           />
         ))}
         <button
-          onClick={() =>
-            setPartes({
-              body: "#FFF8E8",
-              ear: "#FFF8E8",
-              snout: "#FFF8E8",
-              leg: "#FFF8E8",
-              tail: "#FFF8E8",
-              coin: "#FFD93D",
-            })
-          }
+          onClick={() => onChange(SIN_COLOREAR)}
           className="px-4 py-2 rounded-full text-sm font-bold bg-white border-2"
         >
           Reset colores

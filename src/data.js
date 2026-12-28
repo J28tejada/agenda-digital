@@ -232,23 +232,3 @@ export const COLORES = [
   },
 ];
 export const COLORES_DIBUJO = COLORES;
-export const DEUDAS_INICIALES = [
-  {
-    id: "rd1",
-    name: "Tarjeta",
-    amount: "45000",
-    done: false,
-  },
-  {
-    id: "rd2",
-    name: "Préstamo",
-    amount: "80000",
-    done: false,
-  },
-  {
-    id: "rd3",
-    name: "Mamá",
-    amount: "12000",
-    done: false,
-  },
-];

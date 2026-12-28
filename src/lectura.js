@@ -1,6 +1,6 @@
 // Une lo que se leyó en las fotos con lo que ya hay en el planner.
 import { leerMonto } from "./detectar.js";
-import { claveDe, PAGINAS } from "./mapaCampos.js";
+import { CATEGORIAS, claveDe, PAGINAS } from "./mapaCampos.js";
 
 export const vacio = (v) => v === undefined || v === null || v === "" || v === false;
 const norma = (v) =>
@@ -92,19 +92,48 @@ export function completarTracker(entradas, valores) {
   return { cambios, conFila };
 }
 
-// Al borrar una polaroid, vacía su fila del tracker si nadie la cambió después.
+// Al borrar una polaroid, vacía su fila del tracker y dice cuánto deja de contar en el Balance.
+// Si ahí ya hay otro gasto, o la fila se vació a mano, no hay nada que quitar.
 export function quitarDelTracker(entrada, valores) {
   const valor = (parte) => valores[claveTracker(entrada.month, parte, entrada.fila)];
-  if (
-    !Number.isInteger(entrada.fila) ||
-    norma(valor("concept")) !== norma(entrada.note) ||
-    leerMonto(valor("amt")) !== entrada.amount
-  ) {
-    return {};
+  const monto = leerMonto(valor("amt"));
+  const esLaMisma = norma(valor("concept")) === norma(entrada.note) || monto === entrada.amount;
+  if (monto === 0 || !esLaMisma) return { cambios: {}, monto: 0 };
+  return {
+    cambios: Object.fromEntries(
+      PARTES_TRACKER.map((p) => [claveTracker(entrada.month, p, entrada.fila), ""]),
+    ),
+    monto,
+  };
+}
+
+const centavos = (n) => Math.round(n * 100) / 100;
+
+// Lo que suman o restan al Balance de cada mes unos cambios en los montos del tracker.
+export function diferenciaTracker(cambios, valores) {
+  const porMes = {};
+  for (const [clave, v] of Object.entries(cambios)) {
+    const mes = /^m(\d+)-track-amt\d+$/.exec(clave)?.[1];
+    if (mes === undefined) continue;
+    porMes[mes] = centavos((porMes[mes] ?? 0) + leerMonto(v) - leerMonto(valores[clave]));
   }
-  return Object.fromEntries(
-    PARTES_TRACKER.map((p) => [claveTracker(entrada.month, p, entrada.fila), ""]),
-  );
+  return porMes;
+}
+
+// Todos los gastos del año salen del tracker, vengan de una foto, del Puente o escritos a mano.
+export function resumenTracker(valores) {
+  const porMes = Array(12).fill(0);
+  const porCategoria = Object.fromEntries(CATEGORIAS.map((c) => [c, 0]));
+  for (const [clave, v] of Object.entries(valores)) {
+    const [, mes, fila] = /^m(\d+)-track-amt(\d+)$/.exec(clave) ?? [];
+    const monto = mes === undefined ? 0 : leerMonto(v);
+    if (!monto || !(mes in porMes)) continue;
+    const escrita = norma(valores[claveTracker(mes, "cat", fila)]);
+    const categoria = CATEGORIAS.find((c) => norma(c) === escrita) ?? "Otro";
+    porMes[mes] = centavos(porMes[mes] + monto);
+    porCategoria[categoria] = centavos(porCategoria[categoria] + monto);
+  }
+  return { porMes, porCategoria };
 }
 
 const defDe = (p, campo) => PAGINAS[p.pagina].campos.find((d) => d.id === campo);

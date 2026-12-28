@@ -108,6 +108,7 @@ export default function LectorFoto({
   }
 
   function descartar() {
+    if ((hayAlgo || leyendo) && !window.confirm("¿Descartar estas fotos sin guardar nada?")) return;
     lector.fotos.forEach((f) => quitadas.add(f.id));
     setLector(FOTOS_INICIAL);
   }
@@ -143,15 +144,14 @@ export default function LectorFoto({
       const mes = [...f.movimientos, ...f.paginas].find((x) => x.mes !== null)?.mes ?? null;
       const base = { original: original === texto.trim() ? "" : original, seguro: true };
       if (destino === "Gasto" || destino === "Ingreso") {
-        const { amount, category } = detectarGasto(texto);
-        const concepto = texto.replace(/(?:RD\$|US\$|\$)?\s*\d[\d.,]*/i, " ");
+        const { amount, category, concept } = detectarGasto(texto);
         const nuevo = {
           ...base,
           tipo: destino,
-          concepto: concepto.replace(/\s+/g, " ").trim() || texto.trim(),
+          concepto: concept || texto.trim(),
           monto: amount === null ? "" : String(amount),
           moneda: "RD$",
-          categoria: category ?? (destino === "Ingreso" ? "Sueldo" : "Otro"),
+          categoria: destino === "Ingreso" ? "Sueldo" : (category ?? "Otro"),
           dia: null,
           mes,
         };
@@ -385,6 +385,9 @@ export default function LectorFoto({
                     />
                   )}
                 </div>
+                {p.pagina === "tracker-de-gastos" && (
+                  <Nota>Estos gastos también suman al Balance de su mes.</Nota>
+                )}
                 {p.filas.map((fila, j) => (
                   <Fila
                     key={fila.campo}
