@@ -267,7 +267,7 @@ export default function LectorFoto({
       </div>
       {leyendo && (
         <p className="text-sm mt-1">
-          Cada foto tarda hasta un minuto. Puedes ir revisando las que ya estén.
+          Suele tardar unos segundos por foto. Puedes ir revisando las que ya estén.
         </p>
       )}
       {!leyendo && hayAlgo && (

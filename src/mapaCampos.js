@@ -209,7 +209,9 @@ export function ordenarLectura(datos) {
       campos.set(campo, {
         campo,
         valor: previo ? `${previo.valor}\n${texto}` : texto,
-        original: [previo?.original, limpio(original)].filter(Boolean).join(" / "),
+        original: [previo?.original, limpio(original) === texto ? "" : limpio(original)]
+          .filter(Boolean)
+          .join(" / "),
         seguro: seguro === true && !previo,
       });
     }

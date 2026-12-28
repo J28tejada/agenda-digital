@@ -5,8 +5,15 @@ import { createClient } from "@supabase/supabase-js";
 import { ordenarLectura } from "../src/mapaCampos.js";
 import { ESQUEMA, INSTRUCCIONES } from "./_instrucciones.js";
 
-// Si el primero está saturado o llegó a su límite por minuto, se usa el segundo.
-const MODELOS = [process.env.GEMINI_MODEL || "gemini-helium", "gemini-3.8-flash"];
+// Se prueban en orden: si uno está saturado o agotó su límite, se pasa al siguiente.
+const MODELOS = [
+  ...new Set([
+    process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+    "gemini-helium",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+  ]),
+];
 const TIPOS = ["image/jpeg", "image/png", "image/webp"];
 const MAX_BASE64 = 4_000_000; // Vercel admite 4.5 MB por petición.
 
@@ -36,18 +43,12 @@ async function comprobarAcceso(request) {
   return permitido ? null : error(429, "Llegaste al máximo de fotos por hoy. Sigue mañana.");
 }
 
-const TOPE = 108_000; // Vercel corta la función a los 120 s (vercel.json).
-const esperar = (timeout_ms, maxElapsedTime) => ({
-  timeout_ms,
-  retries: {
-    strategy: "backoff",
-    backoff: { initialInterval: 3000, maxInterval: 12_000, exponent: 1.3, maxElapsedTime },
-  },
-});
+const TOPE = 100_000; // Vercel corta la función a los 120 s (vercel.json).
+const esLimiteDiario = (e) => e?.status === 429 && /per day/i.test(`${e.message} ${e.body}`);
 
 async function interpretar(imagen, tipo) {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  const leer = (model, opciones) =>
+  const leer = (model, timeout_ms) =>
     ai.interactions.create(
       {
         model,
@@ -60,19 +61,30 @@ async function interpretar(imagen, tipo) {
         generation_config: { thinking_level: "medium" },
         response_format: { type: "text", mime_type: "application/json", schema: ESQUEMA },
       },
-      opciones,
+      { timeout_ms, retries: { strategy: "none" } },
     );
-  const inicio = Date.now();
-  try {
-    return await leer(MODELOS[0], esperar(48_000, 2000));
-  } catch (e) {
-    // Un 4xx distinto de 429 es un problema de la petición o de la clave: otro modelo no lo arregla.
-    if (e?.status >= 400 && e.status < 500 && e.status !== 429) throw e;
-    console.error("Gemini", MODELOS[0], e?.status ?? e?.name, "→", MODELOS[1]);
-    const queda = TOPE - (Date.now() - inicio);
-    const lectura = Math.min(45_000, queda);
-    return await leer(MODELOS[1], esperar(lectura, Math.max(0, queda - lectura - 12_000)));
+  const fin = Date.now() + TOPE;
+  let disponibles = MODELOS;
+  let ultimo;
+  while (disponibles.length) {
+    for (const modelo of disponibles) {
+      const queda = fin - Date.now();
+      if (queda < 8000) throw ultimo;
+      try {
+        return await leer(modelo, Math.min(40_000, queda));
+      } catch (e) {
+        console.error("Gemini", modelo, e?.status ?? e?.name);
+        // Una petición o una clave mala no se arregla cambiando de modelo.
+        if ([400, 401, 403].includes(e?.status)) throw e;
+        if (esLimiteDiario(e) || e?.status === 404) {
+          disponibles = disponibles.filter((m) => m !== modelo);
+        }
+        ultimo = e;
+      }
+    }
+    if (disponibles.length) await new Promise((r) => setTimeout(r, 6000));
   }
+  throw ultimo;
 }
 
 export async function POST(request) {
@@ -102,11 +114,11 @@ export async function POST(request) {
     return Response.json(ordenarLectura(JSON.parse(lectura.output_text)));
   } catch (e) {
     // Nunca se registra la foto ni el texto leído.
-    console.error("Gemini", e?.status ?? "", e?.name);
+    console.error("Lectura fallida:", e?.status ?? "", e?.name);
+    if (esLimiteDiario(e)) {
+      return error(429, "Se acabaron las lecturas de hoy del plan de Gemini. Prueba mañana.");
+    }
     if (e?.status === 429) {
-      if (/per day/i.test(`${e.message} ${e.body}`)) {
-        return error(429, "Se acabaron las lecturas de hoy del plan de Gemini. Prueba mañana.");
-      }
       return error(
         429,
         "Gemini está al límite de lecturas por minuto. Espera un momento y reintenta.",
@@ -115,7 +127,7 @@ export async function POST(request) {
     if (e?.status === 401 || e?.status === 403) {
       return error(503, "Gemini rechazó la clave. Revisa GEMINI_API_KEY.");
     }
-    if (e?.status === 503) {
+    if (!e?.status || e.status >= 500) {
       return error(503, "Gemini está saturado en este momento. Reintenta en unos minutos.");
     }
     return error(502, "No pude leer la foto ahora. Inténtalo otra vez.");
