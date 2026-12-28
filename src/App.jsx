@@ -12,6 +12,7 @@ import {
   VERSICULOS,
 } from "./data";
 import {
+  actualizarEntrada,
   borrarEntrada,
   cargarValores,
   crearEntrada,
@@ -20,7 +21,13 @@ import {
   supabase,
 } from "./storage";
 import { detectarGasto, leerMonto } from "./detectar";
-import { anotarEnTracker, claveBalance, filasTracker, quitarDelTracker } from "./lectura";
+import {
+  anotarEnTracker,
+  claveBalance,
+  completarTracker,
+  filasTracker,
+  quitarDelTracker,
+} from "./lectura";
 import { ArrowRight, Camera, Lightbulb, Save, Trash2 } from "./icons";
 import { Campo, Casilla } from "./components/Campo";
 import LectorFoto, { FOTOS_INICIAL } from "./components/LectorFoto";
@@ -107,8 +114,11 @@ export default function App({ usuario }) {
   }
   useEffect(() => {
     (async () => {
+      let listos = false; // si los valores no cargaron, no se toca el tracker
       try {
         let p = await cargarValores();
+        listos = true;
+        valoresRef.current = p || {};
         if (p) {
           setValores(p);
           setEstado("Guardado");
@@ -130,6 +140,17 @@ export default function App({ usuario }) {
           sumado: S.value?.sumado !== false,
           fila: S.value?.fila,
         }));
+        if (listos) {
+          let { cambios, conFila } = completarTracker(p, valoresRef.current);
+          p = p.map((e) => (conFila.has(e.id) ? { ...e, fila: conFila.get(e.id) } : e));
+          if (Object.keys(cambios).length) {
+            guardarVarios(cambios);
+          }
+          // Si alguna no se puede marcar, la próxima vez la reconocerá en el tracker.
+          for (let { id, ...datos } of p.filter((e) => conFila.has(e.id))) {
+            actualizarEntrada(id, datos).catch(() => {});
+          }
+        }
         setEntradas(p);
       } catch {}
       setCargado(true);
@@ -209,6 +230,26 @@ export default function App({ usuario }) {
       month: mesPuente,
       date: fechaLocal(),
     };
+    // Los gastos se anotan también en el tracker de su mes.
+    let hoy = new Date();
+    let [anotado] = anotarEnTracker(
+      tipo === "Gasto"
+        ? [
+            {
+              mes: mesPuente,
+              dia:
+                hoy.getFullYear() === 2027 && hoy.getMonth() === mesPuente ? hoy.getDate() : null,
+              concepto: p.note,
+              monto: monto.trim(),
+              categoria,
+            },
+          ]
+        : [],
+      valoresRef.current,
+    );
+    if (anotado) {
+      p.fila = anotado.fila;
+    }
     let S = `puente-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       await crearEntrada(S, p);
@@ -216,7 +257,7 @@ export default function App({ usuario }) {
       setEntradas((U) => [Q, ...U]);
       if (tipo === "Gasto") {
         let U = leerMonto(valoresRef.current[`m${mesPuente}-bal-out`]);
-        guardar(`m${mesPuente}-bal-out`, String(U + f));
+        guardarVarios({ ...anotado.cambios, [`m${mesPuente}-bal-out`]: String(U + f) });
       } else if (tipo === "Ingreso") {
         let U = leerMonto(valoresRef.current[`m${mesPuente}-bal-in`]);
         guardar(`m${mesPuente}-bal-in`, String(U + f));
@@ -230,7 +271,9 @@ ${nota.trim()}`
             : nota.trim(),
         );
       }
-      setMensaje(`Listo — quedó guardado en ${MESES[mesPuente]} y sumado a tu Balance de ese mes.`);
+      setMensaje(
+        `Listo — quedó guardado en ${MESES[mesPuente]}${anotado ? ", anotado en el Tracker de gastos" : ""} y sumado a tu Balance de ese mes.`,
+      );
       setVerBalance(true);
       setNota("");
       setMonto("");

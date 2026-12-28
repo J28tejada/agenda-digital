@@ -51,6 +51,47 @@ export function anotarEnTracker(gastos, valores) {
   });
 }
 
+// Los gastos guardados antes de que existiera esta conexión no tienen fila en el tracker: les busca
+// la que ya habla de ellos o les abre una. Devuelve las filas asignadas y lo que hay que escribir.
+export function completarTracker(entradas, valores) {
+  const todo = { ...valores };
+  const cambios = {};
+  const usadas = new Set(entradas.map((e) => `${e.month}|${e.fila}`));
+  const conFila = new Map();
+  // De la más antigua a la más nueva, para que queden en orden.
+  for (const e of [...entradas].reverse()) {
+    if (e.type !== "Gasto" || Number.isInteger(e.fila)) continue;
+    const yaAnotada = Array.from({ length: filasTracker(todo, e.month) }, (_, n) => n).find(
+      (n) =>
+        !usadas.has(`${e.month}|${n}`) &&
+        leerMonto(todo[claveTracker(e.month, "amt", n)]) === e.amount &&
+        norma(todo[claveTracker(e.month, "concept", n)]) === norma(e.note),
+    );
+    let fila = yaAnotada;
+    if (fila === undefined) {
+      const dia = /^2027-(\d\d)-(\d\d)/.exec(e.date);
+      const [nueva] = anotarEnTracker(
+        [
+          {
+            mes: e.month,
+            dia: dia && Number(dia[1]) === e.month + 1 ? Number(dia[2]) : null,
+            concepto: e.note,
+            monto: String(e.amount),
+            categoria: e.category,
+          },
+        ],
+        todo,
+      );
+      fila = nueva.fila;
+      Object.assign(todo, nueva.cambios);
+      Object.assign(cambios, nueva.cambios);
+    }
+    usadas.add(`${e.month}|${fila}`);
+    conFila.set(e.id, fila);
+  }
+  return { cambios, conFila };
+}
+
 // Al borrar una polaroid, vacía su fila del tracker si nadie la cambió después.
 export function quitarDelTracker(entrada, valores) {
   const valor = (parte) => valores[claveTracker(entrada.month, parte, entrada.fila)];

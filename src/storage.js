@@ -55,6 +55,17 @@ export async function crearEntrada(id, value) {
   escribir("puente-entries", [{ id, value }, ...leer("puente-entries")]);
 }
 
+export async function actualizarEntrada(id, value) {
+  if (supabase) {
+    comprobar(await supabase.from("puente_entradas").update({ datos: value }).eq("id", id));
+    return;
+  }
+  escribir(
+    "puente-entries",
+    leer("puente-entries").map((r) => (r.id === id ? { id, value } : r)),
+  );
+}
+
 export async function borrarEntrada(id) {
   if (supabase) {
     comprobar(await supabase.from("puente_entradas").delete().eq("id", id));
