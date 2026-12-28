@@ -20,9 +20,10 @@ import {
   supabase,
 } from "./storage";
 import { detectarGasto, leerMonto } from "./detectar";
+import { claveBalance } from "./lectura";
 import { ArrowRight, Camera, Lightbulb, Save, Trash2 } from "./icons";
 import { Campo, Casilla } from "./components/Campo";
-import LectorFoto, { FOTO_INICIAL } from "./components/LectorFoto";
+import LectorFoto, { FOTOS_INICIAL } from "./components/LectorFoto";
 import Lienzo from "./components/Lienzo";
 import ColorearAlcancia from "./components/ColorearAlcancia";
 
@@ -44,7 +45,7 @@ export default function App({ usuario }) {
   let valoresRef = useRef(valores);
   valoresRef.current = valores;
   let pendientes = useRef({});
-  let [foto, setFoto] = useState(FOTO_INICIAL);
+  let [lector, setLector] = useState(FOTOS_INICIAL);
   let [entradas, setEntradas] = useState([]);
   let [nota, setNota] = useState("");
   let [monto, setMonto] = useState("");
@@ -126,6 +127,7 @@ export default function App({ usuario }) {
           type: S.value?.type || "Gasto",
           month: Number(S.value?.month || 0) || 0,
           note: S.value?.note || "",
+          sumado: S.value?.sumado !== false,
         }));
         setEntradas(p);
       } catch {}
@@ -238,6 +240,35 @@ ${nota.trim()}`
     }
     setGuardando(false);
   }
+  // Guarda lo que se revisó en las fotos: campos de la agenda, y gastos e ingresos sueltos, que
+  // van a la galería y suman al Balance. Devuelve los movimientos que no se pudieron guardar.
+  async function guardarFotos(cambios, movimientos) {
+    let dos = (n) => String(n).padStart(2, "0");
+    let nuevas = movimientos.map((m) => ({
+      id: `puente-${crypto.randomUUID()}`,
+      note: m.concepto,
+      amount: m.cantidad,
+      category: m.categoria,
+      type: m.tipo,
+      month: m.mes,
+      date: m.dia ? `2027-${dos(m.mes + 1)}-${dos(m.dia)}` : fechaLocal(),
+      // Si se guarda también el total de ese mes, ya lo incluye y no se suma dos veces.
+      sumado: !(claveBalance(m.tipo, m.mes) in cambios),
+    }));
+    let resultados = await Promise.allSettled(nuevas.map(({ id, ...p }) => crearEntrada(id, p)));
+    let hechas = nuevas.filter((_, i) => resultados[i].status === "fulfilled");
+    setEntradas((U) => [...hechas, ...U]);
+    let sumas = {};
+    for (let e of hechas.filter((e) => e.sumado)) {
+      let clave = claveBalance(e.type, e.month);
+      let previo = sumas[clave] ?? valoresRef.current[clave];
+      sumas[clave] = String(Math.round((leerMonto(previo) + e.amount) * 100) / 100);
+    }
+    if (hechas.length || Object.keys(cambios).length) {
+      guardarVarios({ ...cambios, ...sumas });
+    }
+    return movimientos.filter((_, i) => resultados[i].status === "rejected");
+  }
   async function borrarPolaroid(f) {
     let entrada = entradas.find((p) => p.id === f);
     if (!entrada) {
@@ -251,10 +282,9 @@ ${nota.trim()}`
     }
     setEntradas((p) => p.filter((S) => S.id !== f));
     // Resta del Balance del mes lo que esta polaroid había sumado.
-    let campoBalance = { Gasto: "bal-out", Ingreso: "bal-in" }[entrada.type];
-    if (campoBalance) {
-      let clave = `m${entrada.month}-${campoBalance}`;
-      let resto = leerMonto(valoresRef.current[clave]) - entrada.amount;
+    if (entrada.type !== "Desahogo" && entrada.sumado !== false) {
+      let clave = claveBalance(entrada.type, entrada.month);
+      let resto = Math.round((leerMonto(valoresRef.current[clave]) - entrada.amount) * 100) / 100;
       guardar(clave, resto > 0 ? String(resto) : "");
     }
   }
@@ -642,10 +672,9 @@ ${nota.trim()}`
                 <span className="w-10 h-10 rounded-full bg-[#22443A] text-[#FFD93D] serif font-bold text-xl flex items-center justify-center">
                   2
                 </span>
-                <h3 className="serif text-2xl mt-3 leading-tight">Le tomas una foto</h3>
+                <h3 className="serif text-2xl mt-3 leading-tight">Le tomas fotos</h3>
                 <p className="text-sm mt-1">
-                  Leo tu letra y pongo cada cosa en su campo. Si solo quieres pasar un gasto suelto,
-                  también puedes escribirlo tú.
+                  A tu agenda, a una nota o a un recibo. Entiendo lo que dice y lo pongo donde va.
                 </p>
               </article>
               <article className="bg-[#22443A] text-white rounded-3xl p-5">
@@ -660,10 +689,11 @@ ${nota.trim()}`
               </article>
             </div>
             <LectorFoto
-              foto={foto}
-              setFoto={setFoto}
+              lector={lector}
+              setLector={setLector}
               valores={valores}
-              guardarVarios={guardarVarios}
+              entradas={entradas}
+              guardarFotos={guardarFotos}
               formato={formato}
               irA={(p, m) => {
                 if (m !== null) setMes(m);

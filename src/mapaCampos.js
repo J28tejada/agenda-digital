@@ -5,7 +5,28 @@
 const c = (id, nombre, clave, tipo = "texto") => ({ id, nombre, clave, tipo });
 const dinero = (id, nombre, clave) => c(id, nombre, clave, "dinero");
 const casilla = (id, nombre, clave) => c(id, nombre, clave, "casilla");
+// Notas largas: lo nuevo se añade a lo que ya había en vez de reemplazarlo.
+const nota = (id, nombre, clave) => ({ ...c(id, nombre, clave), acumula: true });
 const repetir = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1, i)).flat();
+// Filas intercambiables (deudas, metas…): algo suelto puede ir a la primera que esté libre.
+const enFila = (grupo, fila, campos) =>
+  campos.map((d) => {
+    const parte = d.id.slice(`${grupo}${fila}`.length);
+    // "nombra": el campo que identifica la fila, como el nombre de la deuda.
+    return { ...d, grupo, fila, parte, nombra: ["", "-nombre", "-concepto"].includes(parte) };
+  });
+
+export const CATEGORIAS = [
+  "Comida",
+  "Transporte",
+  "Casa",
+  "Belleza",
+  "Gustitos",
+  "Deudas",
+  "Ocio",
+  "Sueldo",
+  "Otro",
+];
 
 export const PAGINAS = {
   contraportada: {
@@ -28,12 +49,14 @@ export const PAGINAS = {
   "5-goals": {
     nombre: "5 Goals",
     seccion: "goals",
-    campos: repetir(5, (n, i) => [
-      c(`meta${n}`, `Meta ${n}`, `goal5-${i}-title`),
-      c(`meta${n}-compra`, `Meta ${n} · compra importante`, `goal5-${i}-buy`),
-      c(`meta${n}-acciones`, `Meta ${n} · acciones para lograrlo`, `goal5-${i}-actions`),
-      c(`meta${n}-fecha`, `Meta ${n} · fecha`, `goal5-${i}-date`),
-    ]),
+    campos: repetir(5, (n, i) =>
+      enFila("meta", n, [
+        c(`meta${n}`, `Meta ${n}`, `goal5-${i}-title`),
+        c(`meta${n}-compra`, `Meta ${n} · compra importante`, `goal5-${i}-buy`),
+        c(`meta${n}-acciones`, `Meta ${n} · acciones para lograrlo`, `goal5-${i}-actions`),
+        c(`meta${n}-fecha`, `Meta ${n} · fecha`, `goal5-${i}-date`),
+      ]),
+    ),
   },
   "mapa-financiero": {
     nombre: "Mapa financiero",
@@ -41,19 +64,21 @@ export const PAGINAS = {
     campos: ["enero", "julio", "diciembre"].flatMap((m) => [
       dinero(`${m}-activos`, `${m} · activos`, `map-${m}-a`),
       dinero(`${m}-pasivos`, `${m} · pasivos`, `map-${m}-p`),
-      c(`${m}-nota`, `${m} · qué observo`, `map-${m}-note`),
+      nota(`${m}-nota`, `${m} · qué observo`, `map-${m}-note`),
     ]),
   },
   deudas: {
     nombre: "Control de deudas",
     seccion: "deudas",
-    campos: repetir(10, (n, i) => [
-      c(`deuda${n}-nombre`, `Fila ${n} · deuda`, `debt-${i}-name`),
-      dinero(`deuda${n}-total`, `Fila ${n} · monto total`, `debt-${i}-total`),
-      dinero(`deuda${n}-pago`, `Fila ${n} · pago mensual`, `debt-${i}-pay`),
-      c(`deuda${n}-fecha`, `Fila ${n} · fecha libertad`, `debt-${i}-date`),
-      casilla(`deuda${n}-pagada`, `Fila ${n} · pagada`, `debt-${i}-done`),
-    ]),
+    campos: repetir(10, (n, i) =>
+      enFila("deuda", n, [
+        c(`deuda${n}-nombre`, `Fila ${n} · deuda`, `debt-${i}-name`),
+        dinero(`deuda${n}-total`, `Fila ${n} · monto total`, `debt-${i}-total`),
+        dinero(`deuda${n}-pago`, `Fila ${n} · pago mensual`, `debt-${i}-pay`),
+        c(`deuda${n}-fecha`, `Fila ${n} · fecha libertad`, `debt-${i}-date`),
+        casilla(`deuda${n}-pagada`, `Fila ${n} · pagada`, `debt-${i}-done`),
+      ]),
+    ),
   },
   "metas-de-ahorro": {
     nombre: "Metas de ahorro",
@@ -73,7 +98,7 @@ export const PAGINAS = {
     pestana: "portada",
     porMes: true,
     campos: [
-      c("reto-nota", "¿Cómo me fue con el reto?", "m#-reto-note"),
+      nota("reto-nota", "¿Cómo me fue con el reto?", "m#-reto-note"),
       casilla("reto-cumplido", "Cumplí mi reto", "m#-reto-done"),
     ],
   },
@@ -82,7 +107,7 @@ export const PAGINAS = {
     seccion: "meses",
     pestana: "calendario",
     porMes: true,
-    campos: repetir(31, (n) => [c(`dia${n}`, `Día ${n}`, `cal-#-${n}`)]),
+    campos: repetir(31, (n) => [nota(`dia${n}`, `Día ${n}`, `cal-#-${n}`)]),
   },
   presupuesto: {
     nombre: "Presupuesto",
@@ -94,7 +119,7 @@ export const PAGINAS = {
       dinero("gastos-fijos", "Gastos fijos", "m#-fixed"),
       dinero("ahorro", "Ahorro", "m#-save"),
       dinero("gastos-variables", "Gastos variables", "m#-var"),
-      c("ajuste", "Ajuste que haré el próximo mes", "m#-budget-note"),
+      nota("ajuste", "Ajuste que haré el próximo mes", "m#-budget-note"),
     ],
   },
   "tracker-de-gastos": {
@@ -102,12 +127,14 @@ export const PAGINAS = {
     seccion: "meses",
     pestana: "tracker",
     porMes: true,
-    campos: repetir(6, (n, i) => [
-      c(`gasto${n}-fecha`, `Fila ${n} · fecha`, `m#-track-date${i}`),
-      c(`gasto${n}-concepto`, `Fila ${n} · concepto`, `m#-track-concept${i}`),
-      dinero(`gasto${n}-monto`, `Fila ${n} · monto`, `m#-track-amt${i}`),
-      c(`gasto${n}-categoria`, `Fila ${n} · categoría`, `m#-track-cat${i}`),
-    ]),
+    campos: repetir(6, (n, i) =>
+      enFila("gasto", n, [
+        c(`gasto${n}-fecha`, `Fila ${n} · fecha`, `m#-track-date${i}`),
+        c(`gasto${n}-concepto`, `Fila ${n} · concepto`, `m#-track-concept${i}`),
+        dinero(`gasto${n}-monto`, `Fila ${n} · monto`, `m#-track-amt${i}`),
+        c(`gasto${n}-categoria`, `Fila ${n} · categoría`, `m#-track-cat${i}`),
+      ]),
+    ),
   },
   balance: {
     nombre: "Balance",
@@ -118,7 +145,7 @@ export const PAGINAS = {
       dinero("total-ingresos", "Total ingresos", "m#-bal-in"),
       dinero("total-gastos", "Total gastos", "m#-bal-out"),
       dinero("total-ahorro", "Total ahorro", "m#-bal-save"),
-      c("aprendizaje", "Mi aprendizaje del mes", "m#-bal-note"),
+      nota("aprendizaje", "Mi aprendizaje del mes", "m#-bal-note"),
     ],
   },
   desahogo: {
@@ -126,7 +153,7 @@ export const PAGINAS = {
     seccion: "meses",
     pestana: "desahogo",
     porMes: true,
-    campos: [c("texto", "Mi desahogo financiero", "m#-journal")],
+    campos: [nota("texto", "Mi desahogo financiero", "m#-journal")],
   },
   gratitud: {
     nombre: "Gratitud",
@@ -134,8 +161,10 @@ export const PAGINAS = {
     pestana: "gratitud",
     porMes: true,
     campos: [
-      ...repetir(3, (n, i) => [c(`gratitud${n}`, `Agradecimiento ${n}`, `m#-grat-${i}`)]),
-      ...repetir(3, (n, i) => [c(`hoja${n}`, `Hoja de líneas ${n}`, `m#-lines-${i}`)]),
+      ...repetir(3, (n, i) =>
+        enFila("gratitud", n, [c(`gratitud${n}`, `Agradecimiento ${n}`, `m#-grat-${i}`)]),
+      ),
+      ...repetir(3, (n, i) => [nota(`hoja${n}`, `Hoja de líneas ${n}`, `m#-lines-${i}`)]),
     ],
   },
   "cierre-anual": {
@@ -148,8 +177,8 @@ export const PAGINAS = {
       dinero("deudas-saldadas", "Deudas saldadas en el año", "annual-debt"),
       dinero("patrimonio", "Patrimonio final", "annual-pat"),
       c("palabra", "Mi palabra del 2028", "annual-word"),
-      c("categoria-a-bajar", "¿Qué categoría quiero bajar?", "annual-cat-note"),
-      c("carta", "Carta para mi yo del próximo año", "annual-letter"),
+      nota("categoria-a-bajar", "¿Qué categoría quiero bajar?", "annual-cat-note"),
+      nota("carta", "Carta para mi yo del próximo año", "annual-letter"),
     ],
   },
 };
@@ -159,15 +188,17 @@ export const claveDe = (campo, mes) => campo.clave.replace("#", String(mes));
 // Convierte la respuesta de la IA en algo seguro de mostrar: solo páginas y campos que existen.
 // Lo que no encaja no se pierde: pasa a "sinUbicar" para que la persona lo vea.
 export function ordenarLectura(datos) {
-  const sinUbicar = (Array.isArray(datos?.sin_ubicar) ? datos.sin_ubicar : [])
-    .map((t) => String(t).trim())
-    .filter(Boolean);
+  const lista = (v) => (Array.isArray(v) ? v : []);
+  const limpio = (v) => String(v ?? "").trim();
+  const mesDe = (m) => (Number.isInteger(m) && m >= 1 && m <= 12 ? m - 1 : null);
+  const sinUbicar = lista(datos?.sin_ubicar).map(limpio).filter(Boolean);
+
   const paginas = [];
-  for (const p of Array.isArray(datos?.paginas) ? datos.paginas : []) {
+  for (const p of lista(datos?.paginas)) {
     const pagina = Object.hasOwn(PAGINAS, p?.pagina) ? PAGINAS[p.pagina] : null;
     const campos = new Map();
-    for (const { campo, valor, seguro } of Array.isArray(p?.campos) ? p.campos : []) {
-      const texto = String(valor ?? "").trim();
+    for (const { campo, valor, original, seguro } of lista(p?.campos)) {
+      const texto = limpio(valor);
       if (!texto) continue;
       const def = pagina?.campos.find((d) => d.id === campo);
       if (!def) {
@@ -178,16 +209,35 @@ export function ordenarLectura(datos) {
       campos.set(campo, {
         campo,
         valor: previo ? `${previo.valor}\n${texto}` : texto,
+        original: [previo?.original, limpio(original)].filter(Boolean).join(" / "),
         seguro: seguro === true && !previo,
       });
     }
     if (!campos.size) continue;
-    const mes = Number.isInteger(p.mes) && p.mes >= 1 && p.mes <= 12 ? p.mes - 1 : null;
     paginas.push({
       pagina: p.pagina,
-      mes: pagina.porMes ? mes : null,
+      interpretada: p.es_pagina_de_la_agenda !== true,
+      mes: pagina.porMes ? mesDe(p.mes) : null,
       campos: [...campos.values()],
     });
   }
-  return { paginas, sinUbicar };
+
+  const movimientos = [];
+  for (const m of lista(datos?.movimientos)) {
+    const monto = limpio(m?.monto);
+    const concepto = limpio(m?.concepto);
+    if (!monto && !concepto) continue;
+    movimientos.push({
+      tipo: m.tipo === "Ingreso" ? "Ingreso" : "Gasto",
+      concepto,
+      monto,
+      moneda: limpio(m.moneda) || "RD$",
+      categoria: CATEGORIAS.includes(m.categoria) ? m.categoria : "Otro",
+      dia: Number.isInteger(m.dia) && m.dia >= 1 && m.dia <= 31 ? m.dia : null,
+      mes: mesDe(m.mes),
+      original: limpio(m.original),
+      seguro: m.seguro === true,
+    });
+  }
+  return { paginas, movimientos, sinUbicar };
 }

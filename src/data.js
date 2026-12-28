@@ -146,17 +146,7 @@ export const STICKERS = [
   ["Diario", BookOpen],
   ["Escribir", PenLine],
 ];
-export const CATEGORIAS = [
-  "Comida",
-  "Transporte",
-  "Casa",
-  "Belleza",
-  "Gustitos",
-  "Deudas",
-  "Ocio",
-  "Sueldo",
-  "Otro",
-];
+export { CATEGORIAS } from "./mapaCampos";
 export const PEGATINAS = [
   {
     label: "Dinero",
