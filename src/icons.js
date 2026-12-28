@@ -40,3 +40,7 @@ export { default as TrendingUp } from "lucide-react/dist/esm/icons/trending-up";
 export { default as Trophy } from "lucide-react/dist/esm/icons/trophy";
 export { default as UtensilsCrossed } from "lucide-react/dist/esm/icons/utensils-crossed";
 export { default as Wallet } from "lucide-react/dist/esm/icons/wallet";
+export { default as ChevronLeft } from "lucide-react/dist/esm/icons/chevron-left";
+export { default as ChevronRight } from "lucide-react/dist/esm/icons/chevron-right";
+export { default as Menu } from "lucide-react/dist/esm/icons/menu";
+export { default as X } from "lucide-react/dist/esm/icons/x";

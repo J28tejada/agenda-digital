@@ -28,10 +28,11 @@ import {
   filasTracker,
   quitarDelTracker,
 } from "./lectura";
-import { ArrowRight, Camera, Lightbulb, Save, Trash2 } from "./icons";
+import { ArrowRight, Camera, ChevronLeft, ChevronRight, Lightbulb, Save, Trash2 } from "./icons";
 import { Campo, Casilla } from "./components/Campo";
 import LectorFoto, { FOTOS_INICIAL } from "./components/LectorFoto";
 import Lienzo from "./components/Lienzo";
+import NavMovil from "./components/NavMovil";
 import ColorearAlcancia from "./components/ColorearAlcancia";
 
 // Fecha de hoy (AAAA-MM-DD) según el reloj del dispositivo, no en hora UTC.
@@ -39,6 +40,15 @@ function fechaLocal() {
   const d = new Date();
   const dos = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+}
+
+// Desplaza una tira horizontal para que se vea su botón activo.
+function centrar(boton) {
+  if (!boton) return;
+  const tira = boton.parentElement;
+  const b = boton.getBoundingClientRect();
+  const t = tira.getBoundingClientRect();
+  tira.scrollLeft += b.left + b.width / 2 - (t.left + t.width / 2);
 }
 
 export default function App({ usuario }) {
@@ -75,6 +85,15 @@ export default function App({ usuario }) {
   let creativoRef = useRef(null);
   let [resumenDeudas, setResumenDeudas] = useState(DEUDAS_INICIALES);
   let [celebrando, setCelebrando] = useState(false);
+  let [diaElegido, setDiaElegido] = useState(null);
+  let [formAbierto, setFormAbierto] = useState(false); // solo en el celular
+  // Cada sección se abre desde arriba, no a la altura en que quedó la anterior.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [seccion]);
+  useEffect(() => {
+    document.querySelectorAll("[data-tira] [aria-current]").forEach(centrar);
+  }, [seccion, mes, pestana]);
   useEffect(() => {
     if (!cargado) {
       return;
@@ -408,6 +427,11 @@ ${nota.trim()}`
   )
     .filter((f) => f.name.trim() && f.total > 0)
     .sort((f, p) => f.total - p.total);
+  // En el celular se ven las deudas usadas y una libre, no las 10 filas vacías.
+  let deudasVisibles = Array.from({ length: 10 }, (f, p) => p + 1).reduce(
+    (f, p) => (texto(`debt-${p - 1}-name`) || texto(`debt-${p - 1}-total`) ? p + 1 : f),
+    2,
+  );
   let campo = (f) => ({ value: texto(f), onChange: (p) => guardar(f, p) });
   let casilla = (f) => ({ marcada: valores[f] === true, onChange: (p) => guardar(f, p) });
   let diasDelMes = new Date(2027, mes + 1, 0).getDate();
@@ -541,12 +565,12 @@ ${nota.trim()}`
         }}
         className="sticky z-30 bg-[#22443A] text-[#FFF8E8] shadow-lg"
       >
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-4 py-2 md:py-3 flex items-center justify-between gap-3">
           <button onClick={() => setSeccion("portada")} className="text-left">
-            <span className="serif block leading-none text-[22px] sm:text-[26px] font-bold tracking-wide">
+            <span className="serif block leading-none text-[19px] sm:text-[26px] font-bold tracking-wide whitespace-nowrap">
               YOU SET THE LIMITS
             </span>
-            <span className="text-[11px] tracking-[.22em] text-[#FFD93D]">
+            <span className="hidden md:inline text-[11px] tracking-[.22em] text-[#FFD93D]">
               PLANNER FINANCIERO · 2027
             </span>
           </button>
@@ -557,13 +581,15 @@ ${nota.trim()}`
             </span>
             <span className="text-[#FFD93D]">By Rosaura Minyety</span>
           </div>
-          <div className="md:hidden text-[11px] bg-white/10 px-2 py-1 rounded-full flex items-center gap-1">
-            <Save size={12} />
+          <div className="md:hidden min-w-0 text-[11px] leading-tight text-right text-white/85">
             {estado}
           </div>
         </div>
-        <nav className="border-t border-white/15">
-          <div className="max-w-6xl mx-auto px-3 flex gap-1 overflow-x-auto no-scrollbar py-2">
+        <nav className="hidden md:block border-t border-white/15">
+          <div
+            data-tira
+            className="max-w-6xl mx-auto px-3 flex gap-1 overflow-x-auto no-scrollbar py-2"
+          >
             {MENU.map(([f, p]) => {
               let S = f.startsWith("mes-");
               let R = S ? Number(f.replace("mes-", "")) : -1;
@@ -586,6 +612,7 @@ ${nota.trim()}`
                   <button
                     key={f}
                     onClick={U}
+                    aria-current={Q ? "page" : undefined}
                     className={`whitespace-nowrap px-4 py-2 rounded-full text-[13px] font-extrabold border-2 ${Q ? "bg-[#FFD93D] text-[#1E1E1E] border-white shadow-[0_0_0_2px_#FFD93D]" : "bg-[#FFD93D] text-[#1E1E1E] border-[#1E1E1E] hover:bg-[#FFE066]"}`}
                   >
                     {p}
@@ -597,6 +624,7 @@ ${nota.trim()}`
                   <button
                     key={f}
                     onClick={U}
+                    aria-current={Q ? "page" : undefined}
                     className={`whitespace-nowrap px-4 py-2 rounded-full text-[13px] font-extrabold border-2 ${Q ? "bg-[#FFD93D] text-[#1E1E1E] border-white shadow-[0_0_0_2px_#FFD93D]" : "bg-white text-[#1E1E1E] border-[#FFD93D] hover:bg-[#FFF3B0]"}`}
                   >
                     {p}
@@ -607,6 +635,7 @@ ${nota.trim()}`
                 <button
                   key={f}
                   onClick={U}
+                  aria-current={Q ? "page" : undefined}
                   className={`whitespace-nowrap px-3 py-2 rounded-full text-[13px] font-semibold ${Q ? "bg-[#FFD93D] text-[#1E1E1E]" : "text-white/85 hover:bg-white/10"}`}
                 >
                   {p}
@@ -616,10 +645,11 @@ ${nota.trim()}`
           </div>
         </nav>
       </header>
-      <main className="max-w-6xl mx-auto px-3 sm:px-5 pb-16">
+      <NavMovil seccion={seccion} mes={MESES[mes]} irA={setSeccion} />
+      <main className="max-w-6xl mx-auto px-3 sm:px-5 pb-28 md:pb-16">
         {/* ===== SECCIÓN: portada ===== */}
         {seccion === "portada" && (
-          <section className="mt-4 sm:mt-6 relative overflow-hidden rounded-[28px] bg-[#22443A] text-[#FFF8E8] min-h-[680px] sm:min-h-[760px] flex flex-col items-center text-center px-5 py-10">
+          <section className="mt-4 sm:mt-6 relative overflow-hidden rounded-[28px] bg-[#22443A] text-[#FFF8E8] min-h-[calc(100svh-9rem)] sm:min-h-[760px] flex flex-col items-center text-center px-5 py-10">
             <div className="absolute left-0 top-0 bottom-0 w-24 sm:w-44 pointer-events-none">
               <i className="branch left-5 top-16 w-24 h-24 rotate-12" />
               <i className="branch left-8 top-48 w-16 h-16" />
@@ -706,23 +736,23 @@ ${nota.trim()}`
         )}
         {/* ===== SECCIÓN: puente ===== */}
         {seccion === "puente" && (
-          <section className="mt-6 text-[#1E1E1E]">
-            <div className="rounded-[28px] bg-[#FFD93D] text-[#1E1E1E] border-2 border-[#1E1E1E] p-5 sm:p-8 shadow-md">
-              <p className="text-xs font-extrabold tracking-[.25em]">
+          <section className="mt-3 sm:mt-6 text-[#1E1E1E]">
+            <div className="rounded-[28px] bg-[#FFD93D] text-[#1E1E1E] border-2 border-[#1E1E1E] px-5 py-4 sm:p-8 shadow-md">
+              <p className="hidden sm:block text-xs font-extrabold tracking-[.25em]">
                 TU AGENDA FÍSICA + ESTA AGENDA DIGITAL
               </p>
-              <h2 className="serif font-bold leading-none mt-2 text-[clamp(36px,7vw,64px)]">
+              <h2 className="serif font-bold leading-none sm:mt-2 text-[25px] sm:text-[clamp(36px,7vw,64px)]">
                 📸 Puente Físico → Digital
               </h2>
-              <p className="serif text-[clamp(20px,3.5vw,30px)] leading-tight mt-3">
+              <p className="serif text-[clamp(18px,3.5vw,30px)] leading-tight mt-2 sm:mt-3">
                 Tu física es tu corazón, tu digital es tu calculadora
               </p>
-              <p className="text-sm mt-3 max-w-2xl font-medium">
+              <p className="hidden sm:block text-sm mt-3 max-w-2xl font-medium">
                 Escribe a mano cuando quieras sentirlo. Pásalo aquí cuando quieras verlo en números
                 — sin volver a escribir todo dos veces.
               </p>
             </div>
-            <div className="grid sm:grid-cols-3 gap-3 mt-4">
+            <div className="hidden sm:grid sm:grid-cols-3 gap-3 mt-4">
               <article className="bg-white rounded-3xl border-2 border-[#22443A]/15 p-5">
                 <span className="w-10 h-10 rounded-full bg-[#22443A] text-[#FFD93D] serif font-bold text-xl flex items-center justify-center">
                   1
@@ -767,7 +797,7 @@ ${nota.trim()}`
               }}
             />
             <div className="grid lg:grid-cols-5 gap-4 mt-4">
-              <div className="lg:col-span-2">
+              <div className="hidden sm:block lg:col-span-2">
                 <div className="bg-white rounded-3xl border p-5 rotate-[-1deg] shadow-md">
                   <p className="text-center text-xs font-bold tracking-widest mt-3 text-[#22443A]">
                     {"MI AGENDA FÍSICA · "}
@@ -801,7 +831,18 @@ ${nota.trim()}`
                   </p>
                 </div>
               </div>
-              <article className="lg:col-span-3 bg-white rounded-3xl border-2 border-[#22443A]/15 p-5 sm:p-6">
+              {!formAbierto && (
+                <button
+                  onClick={() => setFormAbierto(true)}
+                  className="md:hidden bg-white rounded-3xl border-2 border-[#22443A]/15 px-5 py-4 text-left font-bold flex items-center justify-between"
+                >
+                  Escribir un gasto o ingreso a mano
+                  <ChevronRight size={20} />
+                </button>
+              )}
+              <article
+                className={`lg:col-span-3 bg-white rounded-3xl border-2 border-[#22443A]/15 p-5 sm:p-6 ${formAbierto ? "" : "hidden md:block"}`}
+              >
                 <p className="text-xs font-extrabold tracking-widest text-[#22443A]">
                   O ESCRÍBELO TÚ · UN GASTO O INGRESO
                 </p>
@@ -950,7 +991,7 @@ ${nota.trim()}`
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <p className="text-[#22443A] tracking-[.25em] text-xs font-bold">TU GALERÍA</p>
-                  <h3 className="serif text-4xl">Polaroids de tu puente</h3>
+                  <h3 className="serif text-2xl sm:text-4xl">Polaroids de tu puente</h3>
                 </div>
                 <select
                   aria-label="Mes de la galería"
@@ -1045,45 +1086,49 @@ ${nota.trim()}`
                 </span>
               </div>
             </div>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
-              <div className="bg-white rounded-3xl border p-5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
+              <div className="bg-white rounded-3xl border p-4 sm:p-5">
                 <p className="text-xs font-bold tracking-widest text-[#22443A]">
                   TOTAL INGRESOS AÑO
                 </p>
-                <p className="serif text-3xl mt-1 [overflow-wrap:anywhere]">
+                <p className="serif text-xl sm:text-3xl mt-1 [overflow-wrap:anywhere]">
                   {"RD$ "}
                   {formato(totalIngresos)}
                 </p>
-                <p className="text-xs mt-1">
+                <p className="hidden sm:block text-xs mt-1">
                   {"Promedio RD$ "}
                   {formato(Math.round(totalIngresos / 12))}/mes · Suma de tus 12 Balances
                 </p>
               </div>
-              <div className="bg-white rounded-3xl border p-5">
+              <div className="bg-white rounded-3xl border p-4 sm:p-5">
                 <p className="text-xs font-bold tracking-widest text-[#22443A]">TOTAL GASTOS AÑO</p>
-                <p className="serif text-3xl mt-1 [overflow-wrap:anywhere]">
+                <p className="serif text-xl sm:text-3xl mt-1 [overflow-wrap:anywhere]">
                   {"RD$ "}
                   {formato(totalGastos)}
                 </p>
-                <p className="text-xs mt-1">Fijos + Variables · Suma de tus 12 Balances</p>
+                <p className="hidden sm:block text-xs mt-1">
+                  Fijos + Variables · Suma de tus 12 Balances
+                </p>
               </div>
-              <div className="bg-white rounded-3xl border p-5">
+              <div className="bg-white rounded-3xl border p-4 sm:p-5">
                 <p className="text-xs font-bold tracking-widest text-[#22443A]">
                   TOTAL AHORRADO AÑO
                 </p>
-                <p className="serif text-3xl mt-1 [overflow-wrap:anywhere]">
+                <p className="serif text-xl sm:text-3xl mt-1 [overflow-wrap:anywhere]">
                   {"RD$ "}
                   {formato(totalAhorro)}
                 </p>
-                <p className="text-xs mt-1">Tu colchoncito · Suma de tus 12 Balances</p>
+                <p className="hidden sm:block text-xs mt-1">
+                  Tu colchoncito · Suma de tus 12 Balances
+                </p>
               </div>
-              <div className="bg-[#22443A] text-white rounded-3xl p-5">
+              <div className="bg-[#22443A] text-white rounded-3xl p-4 sm:p-5">
                 <p className="text-xs font-bold tracking-widest text-[#FFD93D]">BALANCE FINAL</p>
-                <p className="serif text-3xl mt-1 [overflow-wrap:anywhere]">
+                <p className="serif text-xl sm:text-3xl mt-1 [overflow-wrap:anywhere]">
                   {"RD$ "}
                   {formato(balanceFinal)}
                 </p>
-                <p className="text-xs mt-1">
+                <p className="hidden sm:block text-xs mt-1">
                   Te quedó después de todo · Ingresos − Gastos − Ahorro
                 </p>
               </div>
@@ -1112,7 +1157,7 @@ ${nota.trim()}`
                       key={f.idx}
                       className="flex-1 min-w-0 flex flex-col items-center justify-end h-full"
                     >
-                      <span className="text-[11px] font-bold mb-1 [overflow-wrap:anywhere]">
+                      <span className="hidden sm:block text-[11px] font-bold mb-1 [overflow-wrap:anywhere]">
                         {f.balance >= 0 ? `+${formato(f.balance)}` : formato(f.balance)}
                       </span>
                       <div
@@ -1133,21 +1178,21 @@ ${nota.trim()}`
             <article className="bg-white rounded-3xl border p-5 sm:p-6 mt-4">
               <h3 className="serif text-3xl">Mes por mes</h3>
               <div className="overflow-x-auto mt-4">
-                <table className="w-full min-w-[720px] text-sm">
+                <table className="w-full md:min-w-[720px] text-sm">
                   <thead>
                     <tr className="bg-[#D4E2D4]">
-                      <th className="p-3 text-left">Mes</th>
-                      <th className="p-3 text-left">Ingresos</th>
-                      <th className="p-3 text-left">Gastos</th>
-                      <th className="p-3 text-left">Ahorro</th>
-                      <th className="p-3 text-left">Balance</th>
-                      <th className="p-3 text-left">Puente · Gastos</th>
+                      <th className="px-1 py-2 md:p-3 text-left">Mes</th>
+                      <th className="px-1 py-2 md:p-3 text-left">Ingresos</th>
+                      <th className="px-1 py-2 md:p-3 text-left">Gastos</th>
+                      <th className="hidden md:table-cell p-3 text-left">Ahorro</th>
+                      <th className="px-1 py-2 md:p-3 text-left">Balance</th>
+                      <th className="hidden md:table-cell p-3 text-left">Puente · Gastos</th>
                     </tr>
                   </thead>
                   <tbody>
                     {balances.map((f) => (
                       <tr key={f.idx} className="border-t">
-                        <td className="p-2">
+                        <td className="px-1 py-2 md:p-2">
                           <button
                             onClick={() => {
                               setMes(f.idx);
@@ -1160,26 +1205,29 @@ ${nota.trim()}`
                             {" →"}
                           </button>
                         </td>
-                        <td className="p-2">
-                          {"RD$ "}
+                        <td className="px-1 py-2 md:p-2">
+                          <span className="hidden md:inline">RD$ </span>
                           {formato(f.inn)}
                         </td>
-                        <td className="p-2">
-                          {"RD$ "}
+                        <td className="px-1 py-2 md:p-2">
+                          <span className="hidden md:inline">RD$ </span>
                           {formato(f.out)}
                         </td>
-                        <td className="p-2">
-                          {"RD$ "}
+                        <td className="hidden md:table-cell p-2">
+                          <span className="hidden md:inline">RD$ </span>
                           {formato(f.save)}
                         </td>
                         <td
-                          className={`p-2 font-bold ${f.balance >= 0 ? "text-[#22443A]" : "text-[#8A6500]"}`}
+                          className={`px-1 py-2 md:p-2 font-bold ${f.balance >= 0 ? "text-[#22443A]" : "text-[#8A6500]"}`}
                         >
-                          {"RD$ "}
-                          {formato(f.balance)} {f.balance >= 0 ? "· Positivo" : "· Negativo"}
+                          <span className="hidden md:inline">RD$ </span>
+                          {formato(f.balance)}{" "}
+                          <span className="hidden md:inline">
+                            {f.balance >= 0 ? "· Positivo" : "· Negativo"}
+                          </span>
                         </td>
-                        <td className="p-2">
-                          {"RD$ "}
+                        <td className="hidden md:table-cell p-2">
+                          <span className="hidden md:inline">RD$ </span>
                           {formato(f.puenteGasto)}
                         </td>
                       </tr>
@@ -1187,27 +1235,27 @@ ${nota.trim()}`
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 bg-[#FFF8E8] font-bold">
-                      <td className="p-2">TOTAL AÑO</td>
-                      <td className="p-2">
-                        {"RD$ "}
+                      <td className="px-1 py-2 md:p-2">TOTAL AÑO</td>
+                      <td className="px-1 py-2 md:p-2">
+                        <span className="hidden md:inline">RD$ </span>
                         {formato(totalIngresos)}
                       </td>
-                      <td className="p-2">
-                        {"RD$ "}
+                      <td className="px-1 py-2 md:p-2">
+                        <span className="hidden md:inline">RD$ </span>
                         {formato(totalGastos)}
                       </td>
-                      <td className="p-2">
-                        {"RD$ "}
+                      <td className="hidden md:table-cell p-2">
+                        <span className="hidden md:inline">RD$ </span>
                         {formato(totalAhorro)}
                       </td>
                       <td
-                        className={`p-2 ${balanceFinal >= 0 ? "text-[#22443A]" : "text-[#8A6500]"}`}
+                        className={`px-1 py-2 md:p-2 ${balanceFinal >= 0 ? "text-[#22443A]" : "text-[#8A6500]"}`}
                       >
-                        {"RD$ "}
+                        <span className="hidden md:inline">RD$ </span>
                         {formato(balanceFinal)}
                       </td>
-                      <td className="p-2">
-                        {"RD$ "}
+                      <td className="hidden md:table-cell p-2">
+                        <span className="hidden md:inline">RD$ </span>
                         {formato(totalPuente)}
                       </td>
                     </tr>
@@ -1548,7 +1596,7 @@ ${nota.trim()}`
                       {f.visual === "jar" && (
                         <svg
                           viewBox="0 0 180 190"
-                          className="w-full h-44"
+                          className="w-full h-32 sm:h-44"
                           role="img"
                           aria-label={`Tarro de Fondo de Emergencia lleno al ${Q} por ciento`}
                         >
@@ -1596,7 +1644,7 @@ ${nota.trim()}`
                       {f.visual === "vacation" && (
                         <svg
                           viewBox="0 0 220 170"
-                          className="w-full h-44"
+                          className="w-full h-32 sm:h-44"
                           role="img"
                           aria-label={`Maleta de Viajes o Gustos llena al ${Q} por ciento`}
                         >
@@ -1659,7 +1707,7 @@ ${nota.trim()}`
                       {f.visual === "pig" && (
                         <svg
                           viewBox="0 0 220 170"
-                          className="w-full h-44"
+                          className="w-full h-32 sm:h-44"
                           role="img"
                           aria-label={`Alcancía cerdito para invertir llena al ${Q} por ciento`}
                         >
@@ -2250,15 +2298,17 @@ ${nota.trim()}`
               {FESTIVOS.map(([f, p]) => (
                 <article
                   key={f}
-                  className="bg-white rounded-2xl border border-[#22443A]/15 p-4 flex gap-4 items-center"
+                  className="bg-white rounded-2xl border border-[#22443A]/15 p-2 sm:p-4 flex gap-3 sm:gap-4 items-center"
                 >
-                  <div className="bg-[#D4E2D4] rounded-xl w-16 h-16 shrink-0 flex flex-col items-center justify-center">
+                  <div className="bg-[#D4E2D4] rounded-xl w-11 h-11 sm:w-16 sm:h-16 shrink-0 flex flex-col items-center justify-center">
                     <b className="serif text-xl leading-none">{f.split(" ")[0]}</b>
                     <span className="text-[11px] uppercase">{f.split(" ")[1]}</span>
                   </div>
                   <div className="min-w-0">
                     <h3 className="font-bold leading-tight [overflow-wrap:anywhere]">{p}</h3>
-                    <p className="text-xs text-black/60 mt-1">Día festivo · República Dominicana</p>
+                    <p className="hidden sm:block text-xs text-black/60 mt-1">
+                      Día festivo · República Dominicana
+                    </p>
                   </div>
                 </article>
               ))}
@@ -2276,7 +2326,7 @@ ${nota.trim()}`
                 {" Día festivo en Mostaza"}
               </span>
             </div>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 mt-4">
+            <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-3 mt-4">
               {MESES.map((f, p) => {
                 let S = new Date(2027, p + 1, 0).getDate();
                 let R = (new Date(2027, p, 1).getDay() + 6) % 7;
@@ -2294,11 +2344,14 @@ ${nota.trim()}`
                     p
                   ] || [];
                 return (
-                  <article key={f} className="bg-white rounded-2xl border border-[#22443A]/15 p-4">
+                  <article
+                    key={f}
+                    className="bg-white rounded-2xl border border-[#22443A]/15 p-2.5 sm:p-4"
+                  >
                     <h4 className="serif text-2xl leading-none">
-                      {f} <span className="text-[#22443A]/50 text-base">2027</span>
+                      {f} <span className="hidden sm:inline text-[#22443A]/50 text-base">2027</span>
                     </h4>
-                    <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-[#22443A] mt-3">
+                    <div className="grid grid-cols-7 gap-0.5 sm:gap-1 text-center text-[9px] sm:text-[10px] font-bold text-[#22443A] mt-3">
                       <span>LU</span>
                       <span>MA</span>
                       <span>MI</span>
@@ -2307,14 +2360,14 @@ ${nota.trim()}`
                       <span>SA</span>
                       <span>DO</span>
                     </div>
-                    <div className="grid grid-cols-7 gap-1 mt-1">
+                    <div className="grid grid-cols-7 gap-0.5 sm:gap-1 mt-1">
                       {Q.map((ne, ot) =>
                         ne === null ? (
-                          <span key={ot} className="h-7" />
+                          <span key={ot} className="h-5 sm:h-7" />
                         ) : (
                           <span
                             key={ot}
-                            className={`h-7 rounded-md flex items-center justify-center text-xs ${U.includes(ne) ? "bg-[#FFD93D] text-[#1E1E1E] font-extrabold border border-[#1E1E1E]" : "bg-[#F5EFE6] text-[#1E1E1E]"}`}
+                            className={`h-5 sm:h-7 rounded sm:rounded-md flex items-center justify-center text-[10px] sm:text-xs ${U.includes(ne) ? "bg-[#FFD93D] text-[#1E1E1E] font-extrabold border border-[#1E1E1E]" : "bg-[#F5EFE6] text-[#1E1E1E]"}`}
                           >
                             {ne}
                           </span>
@@ -2494,8 +2547,8 @@ ${nota.trim()}`
             )}
             <div className="bg-white rounded-3xl border overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-sm">
-                  <thead className="bg-[#22443A] text-white">
+                <table className="w-full block md:table md:min-w-[760px] text-sm">
+                  <thead className="hidden md:table-header-group bg-[#22443A] text-white">
                     <tr>
                       <th className="p-3 text-left">Deuda</th>
                       <th className="p-3 text-left">Monto total</th>
@@ -2504,14 +2557,17 @@ ${nota.trim()}`
                       <th className="p-3 text-center">Pagada</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="block md:table-row-group">
                     {Array.from(
                       {
                         length: 10,
                       },
                       (f, p) => (
-                        <tr key={p} className="border-t">
-                          <td className="p-2">
+                        <tr
+                          key={p}
+                          className={`border-t px-3 py-2 md:p-0 md:table-row ${p < deudasVisibles ? "grid grid-cols-6 gap-x-3" : "hidden"}`}
+                        >
+                          <td className="py-1 md:p-2 col-span-5 order-1">
                             <input
                               value={texto(`debt-${p}-name`)}
                               onChange={(S) => guardar(`debt-${p}-name`, S.target.value)}
@@ -2519,7 +2575,8 @@ ${nota.trim()}`
                               className="w-full bg-transparent border-b border-black/10 py-1 [overflow-wrap:anywhere]"
                             />
                           </td>
-                          <td className="p-2">
+                          <td className="py-1 md:p-2 col-span-2 order-3">
+                            <span className="md:hidden text-xs text-black/60">Total</span>
                             <input
                               value={texto(`debt-${p}-total`)}
                               onChange={(S) => guardar(`debt-${p}-total`, S.target.value)}
@@ -2527,7 +2584,8 @@ ${nota.trim()}`
                               className="w-full bg-transparent border-b border-black/10 py-1"
                             />
                           </td>
-                          <td className="p-2">
+                          <td className="py-1 md:p-2 col-span-2 order-4">
+                            <span className="md:hidden text-xs text-black/60">Pago al mes</span>
                             <input
                               value={texto(`debt-${p}-pay`)}
                               onChange={(S) => guardar(`debt-${p}-pay`, S.target.value)}
@@ -2535,7 +2593,8 @@ ${nota.trim()}`
                               className="w-full bg-transparent border-b border-black/10 py-1"
                             />
                           </td>
-                          <td className="p-2">
+                          <td className="py-1 md:p-2 col-span-2 order-5">
+                            <span className="md:hidden text-xs text-black/60">Libertad</span>
                             <input
                               value={texto(`debt-${p}-date`)}
                               onChange={(S) => guardar(`debt-${p}-date`, S.target.value)}
@@ -2543,7 +2602,7 @@ ${nota.trim()}`
                               className="w-full bg-transparent border-b border-black/10 py-1"
                             />
                           </td>
-                          <td className="p-2 text-center">
+                          <td className="py-1 md:p-2 order-2 text-center">
                             <div className="flex justify-center">
                               <Casilla
                                 {...casilla(`debt-${p}-done`)}
@@ -2576,8 +2635,38 @@ ${nota.trim()}`
         )}
         {/* ===== SECCIÓN: meses ===== */}
         {seccion === "meses" && (
-          <section className="mt-6">
-            <div className="flex flex-wrap items-end justify-between gap-3">
+          <section className="mt-3 md:mt-6">
+            <div className="md:hidden flex items-center justify-between">
+              <button
+                onClick={() => setMes(mes - 1)}
+                disabled={mes === 0}
+                aria-label="Mes anterior"
+                className="p-2 disabled:opacity-30"
+              >
+                <ChevronLeft size={26} />
+              </button>
+              <select
+                aria-label="Mes"
+                value={mes}
+                onChange={(f) => setMes(Number(f.target.value))}
+                className="serif text-2xl font-bold bg-transparent text-center"
+              >
+                {MESES.map((f, p) => (
+                  <option key={f} value={p}>
+                    {f} 2027
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={() => setMes(mes + 1)}
+                disabled={mes === 11}
+                aria-label="Mes siguiente"
+                className="p-2 disabled:opacity-30"
+              >
+                <ChevronRight size={26} />
+              </button>
+            </div>
+            <div className="hidden md:flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="text-[#22443A] tracking-[.25em] text-xs font-bold">
                   2027 · MES A MES
@@ -2590,7 +2679,7 @@ ${nota.trim()}`
                 {estado}
               </span>
             </div>
-            <div className="flex gap-2 overflow-x-auto no-scrollbar py-4">
+            <div className="hidden md:flex gap-2 overflow-x-auto no-scrollbar py-4">
               {MESES.map((f, p) => (
                 <button
                   key={f}
@@ -2601,7 +2690,7 @@ ${nota.trim()}`
                 </button>
               ))}
             </div>
-            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-4">
+            <div data-tira className="flex gap-2 overflow-x-auto no-scrollbar pt-2 md:pt-0 pb-4">
               {[
                 ["portada", "Portada del mes"],
                 ["calendario", "Calendario"],
@@ -2614,6 +2703,7 @@ ${nota.trim()}`
                 <button
                   key={f}
                   onClick={() => setPestana(f)}
+                  aria-current={pestana === f ? "true" : undefined}
                   className={`px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap ${pestana === f ? "bg-[#FFD93D] text-black" : "bg-white border"}`}
                 >
                   {p}
@@ -2623,7 +2713,7 @@ ${nota.trim()}`
             {/* ===== Pestaña del mes: portada ===== */}
             {pestana === "portada" && (
               <div className="grid lg:grid-cols-2 gap-4">
-                <article className="rounded-3xl bg-[#22443A] text-[#FFF8E8] p-6 sm:p-8 min-h-[420px] flex flex-col">
+                <article className="rounded-3xl bg-[#22443A] text-[#FFF8E8] p-6 sm:p-8 lg:min-h-[420px] flex flex-col">
                   <p className="tracking-[.25em] text-xs text-[#FFD93D]">YOU SET THE LIMITS</p>
                   <h3 className="serif text-[clamp(56px,10vw,96px)] leading-[.85] mt-6">
                     {MESES[mes]}
@@ -2665,7 +2755,9 @@ ${nota.trim()}`
                     {"Calendario · "}
                     {MESES[mes]}
                   </h3>
-                  <span className="text-sm">Escribe fechas de pago o actividades</span>
+                  <span className="hidden md:block text-sm">
+                    Escribe fechas de pago o actividades
+                  </span>
                 </div>
                 <div className="grid grid-cols-7 gap-1 text-center text-xs font-bold">
                   <span>LU</span>
@@ -2676,7 +2768,57 @@ ${nota.trim()}`
                   <span>SA</span>
                   <span>DO</span>
                 </div>
-                <div className="grid grid-cols-7 gap-1 mt-2">
+                <div className="md:hidden">
+                  <div className="grid grid-cols-7 gap-1 mt-2">
+                    {celdasCalendario.map((f, p) =>
+                      f === null ? (
+                        <span key={p} />
+                      ) : (
+                        <button
+                          key={p}
+                          onClick={() => setDiaElegido(f)}
+                          aria-pressed={diaElegido === f}
+                          aria-label={`Día ${f}${texto(`cal-${mes}-${f}`) ? ", con nota" : ""}`}
+                          className={`h-11 rounded-lg text-[15px] ${texto(`cal-${mes}-${f}`) ? "bg-[#FFD93D] font-bold" : "bg-[#F5EFE6]"} ${diaElegido === f ? "ring-2 ring-[#22443A]" : ""}`}
+                        >
+                          {f}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  {diaElegido && diaElegido <= diasDelMes ? (
+                    <label className="block mt-4 font-bold">
+                      {diaElegido} de {MESES[mes].toLowerCase()}
+                      <textarea
+                        value={texto(`cal-${mes}-${diaElegido}`)}
+                        onChange={(S) => guardar(`cal-${mes}-${diaElegido}`, S.target.value)}
+                        rows={3}
+                        placeholder="Pagos o actividades de este día"
+                        className="w-full mt-1 border border-[#22443A]/25 rounded-xl p-3 font-normal"
+                      />
+                    </label>
+                  ) : (
+                    <p className="text-sm mt-4">Toca un día para escribir pagos o actividades.</p>
+                  )}
+                  <ul className="mt-2">
+                    {celdasCalendario
+                      .filter((f) => f && f !== diaElegido && texto(`cal-${mes}-${f}`))
+                      .map((f) => (
+                        <li key={f} className="border-t border-black/10">
+                          <button
+                            onClick={() => setDiaElegido(f)}
+                            className="w-full flex gap-3 text-left py-2.5 text-[15px]"
+                          >
+                            <b className="w-6 shrink-0">{f}</b>
+                            <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                              {texto(`cal-${mes}-${f}`)}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+                <div className="hidden md:grid grid-cols-7 gap-1 mt-2">
                   {celdasCalendario.map((f, p) =>
                     f === null ? (
                       <div key={p} className="min-h-[74px] bg-[#F5EFE6]/50 rounded-lg" />
@@ -2735,8 +2877,10 @@ ${nota.trim()}`
               <article className="bg-white rounded-3xl border overflow-hidden">
                 <div className="bg-[#22443A] text-white px-5 py-4 flex justify-between items-center">
                   <div>
-                    <p className="tracking-[.2em] text-[11px] text-[#FFD93D]">YOU SET THE LIMITS</p>
-                    <h3 className="serif text-2xl">
+                    <p className="hidden md:block tracking-[.2em] text-[11px] text-[#FFD93D]">
+                      YOU SET THE LIMITS
+                    </p>
+                    <h3 className="serif text-xl md:text-2xl">
                       {"Tracker de gastos · "}
                       {MESES[mes]}
                     </h3>
@@ -2747,8 +2891,8 @@ ${nota.trim()}`
                   </b>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[720px] text-sm">
-                    <thead>
+                  <table className="w-full block md:table md:min-w-[720px] text-sm">
+                    <thead className="hidden md:table-header-group">
                       <tr className="bg-[#D4E2D4]">
                         <th className="p-3 text-left">Fecha</th>
                         <th className="p-3 text-left">Concepto</th>
@@ -2756,14 +2900,17 @@ ${nota.trim()}`
                         <th className="p-3 text-left">Categoría</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody className="block md:table-row-group">
                       {Array.from(
                         {
                           length: filasTracker(valores, mes),
                         },
                         (f, p) => (
-                          <tr key={p} className="border-t">
-                            <td className="p-2">
+                          <tr
+                            key={p}
+                            className="border-t grid grid-cols-[2.75rem_1fr_5.5rem] gap-x-3 px-4 py-2 md:p-0 md:table-row"
+                          >
+                            <td className="md:p-2">
                               <input
                                 value={texto(`m${mes}-track-date${p}`)}
                                 onChange={(S) => guardar(`m${mes}-track-date${p}`, S.target.value)}
@@ -2771,7 +2918,7 @@ ${nota.trim()}`
                                 className="w-full bg-transparent border-b border-black/10 py-1"
                               />
                             </td>
-                            <td className="p-2">
+                            <td className="md:p-2">
                               <input
                                 value={texto(`m${mes}-track-concept${p}`)}
                                 onChange={(S) =>
@@ -2781,7 +2928,7 @@ ${nota.trim()}`
                                 className="w-full bg-transparent border-b border-black/10 py-1 [overflow-wrap:anywhere]"
                               />
                             </td>
-                            <td className="p-2">
+                            <td className="md:p-2">
                               <input
                                 value={texto(`m${mes}-track-amt${p}`)}
                                 onChange={(S) => guardar(`m${mes}-track-amt${p}`, S.target.value)}
@@ -2789,7 +2936,9 @@ ${nota.trim()}`
                                 className="w-full bg-transparent border-b border-black/10 py-1"
                               />
                             </td>
-                            <td className="p-2">
+                            <td
+                              className={`md:p-2 col-start-2 col-span-2 ${texto(`m${mes}-track-concept${p}`) || texto(`m${mes}-track-amt${p}`) || texto(`m${mes}-track-cat${p}`) ? "" : "hidden md:table-cell"}`}
+                            >
                               <input
                                 value={texto(`m${mes}-track-cat${p}`)}
                                 onChange={(S) => guardar(`m${mes}-track-cat${p}`, S.target.value)}
@@ -2908,7 +3057,7 @@ ${nota.trim()}`
           </section>
         )}
         {cargado && (
-          <p className="text-center text-xs text-black/50 mt-10">
+          <p className="hidden sm:block text-center text-xs text-black/50 mt-10">
             Tus escritos se guardan automáticamente cuando el guardado está disponible. La portada
             es Verde Bosque + Mostaza; el interior es Crema y Arena para escribir con calma.
           </p>

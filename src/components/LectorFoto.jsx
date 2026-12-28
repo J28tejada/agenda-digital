@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { CATEGORIAS, MESES } from "../data";
 import { detectarGasto, leerMonto } from "../detectar";
 import { Camera, Check } from "../icons";
@@ -11,7 +12,7 @@ const A_LA_VEZ = 3; // lecturas simultáneas
 // Cada foto: { id, archivo, estado: espera | leyendo | lista | error, vista, error, paginas, movimientos, sinUbicar }
 export const FOTOS_INICIAL = { fotos: [], aviso: "", guardado: null };
 
-const BOTON = "px-5 py-3 rounded-full text-sm font-extrabold border-2 border-[#1E1E1E]";
+const BOTON = "px-4 sm:px-5 py-3 rounded-full text-sm font-extrabold border-2 border-[#1E1E1E]";
 
 // La cola vive fuera del componente para que las lecturas sigan aunque cambies de sección.
 const cola = [];
@@ -252,25 +253,29 @@ export default function LectorFoto({
 
   return (
     <article className="bg-white rounded-3xl border-2 border-[#22443A]/15 p-5 sm:p-6 mt-4">
-      <p className="text-xs font-extrabold tracking-widest text-[#22443A]">
+      <p className="hidden sm:block text-xs font-extrabold tracking-widest text-[#22443A]">
         FOTOS · LO QUE TENGAS ANOTADO
       </p>
-      <h3 className="serif text-3xl mt-1">Tómale foto y yo lo ordeno</h3>
-      <p className="text-sm leading-relaxed mt-2 max-w-2xl">
+      <h3 className="serif text-2xl sm:text-3xl mt-1">Tómale foto y yo lo ordeno</h3>
+      <p className="hidden sm:block text-sm leading-relaxed mt-2 max-w-2xl">
         Sirve una página de tu agenda, una nota suelta, una lista o un recibo. Entiendo lo que dice
         y lo coloco donde va: gastos, deudas, metas, calendario o tu desahogo. Antes de guardar lo
         revisas todo: nada cambia en tu planner sin tu visto bueno.
       </p>
       <p className="text-sm mt-2 max-w-2xl flex gap-2">
         <Camera size={18} className="shrink-0 mt-0.5 text-[#22443A]" />
-        Una hoja o recibo por foto, con buena luz y sin sombras. Si tiene fecha, que se vea.
+        <span>
+          <span className="sm:hidden">Tu agenda, una nota o un recibo. </span>
+          Hasta {MAX_FOTOS} a la vez. Una hoja o recibo por foto, con buena luz y sin sombras. Si
+          tiene fecha, que se vea.
+        </span>
       </p>
       <div className="flex flex-wrap gap-2 mt-4">
         <BotonFoto principal capture="environment" onChange={alElegir}>
           {fotos.length ? "Tomar otra" : "Tomar foto"}
         </BotonFoto>
         <BotonFoto multiple onChange={alElegir}>
-          {fotos.length ? "Añadir fotos" : `Elegir fotos (hasta ${MAX_FOTOS})`}
+          {fotos.length ? "Añadir fotos" : "Elegir fotos"}
         </BotonFoto>
       </div>
       <p className="text-xs mt-3 text-black/60">
@@ -348,11 +353,7 @@ export default function LectorFoto({
             </div>
             <div className="bg-[#F5EFE6] rounded-2xl min-h-[120px] flex items-center justify-center p-3">
               {f.vista ? (
-                <img
-                  src={f.vista}
-                  alt={`Página de la foto ${n + 1}`}
-                  className="rounded-xl max-h-[520px] w-auto"
-                />
+                <Vista src={f.vista} n={n + 1} />
               ) : (
                 <Camera size={36} className="text-[#22443A]" />
               )}
@@ -401,6 +402,9 @@ export default function LectorFoto({
             {f.movimientos.length > 0 && (
               <div className={f.paginas.length ? "mt-6" : ""}>
                 <h5 className="font-bold border-b-2 border-[#22443A]/15 pb-2">Gastos e ingresos</h5>
+                <p className="text-xs mt-2">
+                  Suman al Balance de su mes, y los gastos se anotan en el Tracker.
+                </p>
                 {f.movimientos.map((m, i) => (
                   <Movimiento
                     key={i}
@@ -546,14 +550,14 @@ function ElegirMes({ etiqueta, mes, onChange }) {
   );
 }
 
-function Marca({ marcada, etiqueta, onChange }) {
+function Marca({ marcada, etiqueta, onChange, junto }) {
   return (
     <button
       role="checkbox"
       aria-checked={marcada}
       aria-label={etiqueta}
       onClick={() => onChange(!marcada)}
-      className={`h-7 w-7 mt-5 shrink-0 rounded-md border-2 flex items-center justify-center ${marcada ? "bg-[#FFD93D] border-[#22443A]" : "bg-white border-[#22443A]/40"}`}
+      className={`h-7 w-7 ${junto ? "" : "mt-5"} shrink-0 rounded-md border-2 flex items-center justify-center ${marcada ? "bg-[#FFD93D] border-[#22443A]" : "bg-white border-[#22443A]/40"}`}
     >
       {marcada ? <Check size={16} strokeWidth={3} /> : null}
     </button>
@@ -567,9 +571,59 @@ const Nota = ({ children }) => (
 );
 const Original = ({ texto }) => (texto ? <Nota>En la foto: “{texto}”</Nota> : null);
 
+// Miniatura en el celular; al tocarla se ve grande para comparar.
+function Vista({ src, n }) {
+  const [grande, setGrande] = useState(false);
+  return (
+    <button
+      onClick={() => setGrande(!grande)}
+      aria-label={`${grande ? "Reducir" : "Ampliar"} la foto ${n}`}
+    >
+      <img
+        src={src}
+        alt=""
+        className={`rounded-xl w-auto sm:max-h-[520px] ${grande ? "" : "max-h-[160px]"}`}
+      />
+    </button>
+  );
+}
+
 function Movimiento({ mov, formato, totalAparte, onMes, onChange }) {
   const { tipo, concepto, monto, moneda, categoria, dia, mes, seguro, incluir } = mov;
   const rotulo = "block text-[12px] font-bold text-[#22443A] mb-1";
+  // Lo que se leyó con claridad se muestra en una línea; lo dudoso, abierto para revisarlo.
+  const [abierto, setAbierto] = useState(
+    !seguro || mov.otraMoneda || mes === null || !(mov.cantidad > 0),
+  );
+  if (!abierto) {
+    return (
+      <div className="flex gap-3 items-center py-3 border-b border-black/10">
+        <Marca
+          junto
+          marcada={incluir}
+          etiqueta={`Guardar ${tipo} ${concepto}`}
+          onChange={(v) => onChange({ incluir: v })}
+        />
+        <button onClick={() => setAbierto(true)} className="flex-1 min-w-0 text-left">
+          <span className="flex justify-between gap-3 font-bold">
+            <span className="[overflow-wrap:anywhere]">{concepto}</span>
+            <span className="whitespace-nowrap">
+              {tipo === "Ingreso" ? "+" : ""}RD$ {formato(mov.cantidad)}
+            </span>
+          </span>
+          <span className="flex justify-between gap-3 text-xs mt-0.5">
+            <span>
+              {tipo} · {categoria} · {dia ? `${dia} de ` : ""}
+              {MESES[mes]?.toLowerCase()}
+            </span>
+            <span className="underline font-bold text-[#22443A]">Editar</span>
+          </span>
+          {totalAparte && <Nota>No se suma: ya guardas el total de ese mes.</Nota>}
+          {mov.duplicado && <Nota>Parece repetido. Márcalo solo si es otro.</Nota>}
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="flex gap-3 py-3 border-b border-black/10">
       <Marca
@@ -628,11 +682,9 @@ function Movimiento({ mov, formato, totalAparte, onMes, onChange }) {
           <Nota>Está en {moneda}: escribe cuánto fue en pesos para guardarlo.</Nota>
         ) : mov.cantidad > 0 ? (
           <Nota>
-            {tipo === "Gasto" &&
-              `Va al Tracker de gastos${mes === null ? "" : ` de ${MESES[mes]}`}${dia ? `, día ${dia}` : ""}. `}
             {totalAparte
               ? "No se suma al Balance, porque ya estás guardando el total de ese mes."
-              : `Suma RD$ ${formato(mov.cantidad)} a ${tipo === "Ingreso" ? "ingresos" : "gastos"} en el Balance.`}
+              : `Cuenta como RD$ ${formato(mov.cantidad)}${dia ? `, día ${dia}` : ""}.`}
           </Nota>
         ) : (
           <Nota>No reconozco esta cifra: escríbela solo con números.</Nota>
