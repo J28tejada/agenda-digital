@@ -20,7 +20,7 @@ import {
   supabase,
 } from "./storage";
 import { detectarGasto, leerMonto } from "./detectar";
-import { claveBalance } from "./lectura";
+import { anotarEnTracker, claveBalance, filasTracker, quitarDelTracker } from "./lectura";
 import { ArrowRight, Camera, Lightbulb, Save, Trash2 } from "./icons";
 import { Campo, Casilla } from "./components/Campo";
 import LectorFoto, { FOTOS_INICIAL } from "./components/LectorFoto";
@@ -128,6 +128,7 @@ export default function App({ usuario }) {
           month: Number(S.value?.month || 0) || 0,
           note: S.value?.note || "",
           sumado: S.value?.sumado !== false,
+          fila: S.value?.fila,
         }));
         setEntradas(p);
       } catch {}
@@ -241,9 +242,13 @@ ${nota.trim()}`
     setGuardando(false);
   }
   // Guarda lo que se revisó en las fotos: campos de la agenda, y gastos e ingresos sueltos, que
-  // van a la galería y suman al Balance. Devuelve los movimientos que no se pudieron guardar.
+  // van a la galería y suman al Balance. Los gastos se anotan además en el tracker de su mes.
+  // Devuelve los movimientos que no se pudieron guardar.
   async function guardarFotos(cambios, movimientos) {
     let dos = (n) => String(n).padStart(2, "0");
+    let gastos = movimientos.filter((m) => m.tipo === "Gasto");
+    let anotados = anotarEnTracker(gastos, { ...valoresRef.current, ...cambios });
+    let enTracker = (m) => anotados[gastos.indexOf(m)];
     let nuevas = movimientos.map((m) => ({
       id: `puente-${crypto.randomUUID()}`,
       note: m.concepto,
@@ -254,6 +259,7 @@ ${nota.trim()}`
       date: m.dia ? `2027-${dos(m.mes + 1)}-${dos(m.dia)}` : fechaLocal(),
       // Si se guarda también el total de ese mes, ya lo incluye y no se suma dos veces.
       sumado: !(claveBalance(m.tipo, m.mes) in cambios),
+      fila: enTracker(m)?.fila,
     }));
     let resultados = await Promise.allSettled(nuevas.map(({ id, ...p }) => crearEntrada(id, p)));
     let hechas = nuevas.filter((_, i) => resultados[i].status === "fulfilled");
@@ -264,8 +270,14 @@ ${nota.trim()}`
       let previo = sumas[clave] ?? valoresRef.current[clave];
       sumas[clave] = String(Math.round((leerMonto(previo) + e.amount) * 100) / 100);
     }
+    let filas = Object.assign(
+      {},
+      ...movimientos
+        .filter((_, i) => resultados[i].status === "fulfilled")
+        .map((m) => enTracker(m)?.cambios),
+    );
     if (hechas.length || Object.keys(cambios).length) {
-      guardarVarios({ ...cambios, ...sumas });
+      guardarVarios({ ...cambios, ...filas, ...sumas });
     }
     return movimientos.filter((_, i) => resultados[i].status === "rejected");
   }
@@ -281,11 +293,15 @@ ${nota.trim()}`
       return;
     }
     setEntradas((p) => p.filter((S) => S.id !== f));
-    // Resta del Balance del mes lo que esta polaroid había sumado.
+    // Quita del tracker y del Balance del mes lo que esta polaroid había puesto.
+    let quitar = quitarDelTracker(entrada, valoresRef.current);
     if (entrada.type !== "Desahogo" && entrada.sumado !== false) {
       let clave = claveBalance(entrada.type, entrada.month);
       let resto = Math.round((leerMonto(valoresRef.current[clave]) - entrada.amount) * 100) / 100;
-      guardar(clave, resto > 0 ? String(resto) : "");
+      quitar[clave] = resto > 0 ? String(resto) : "";
+    }
+    if (Object.keys(quitar).length) {
+      guardarVarios(quitar);
     }
   }
   let entradasDelMes = entradas.filter((f) => f.month === mesPuente);
@@ -363,7 +379,7 @@ ${nota.trim()}`
   let balancePresupuesto = presIngresos - presFijos - presAhorro - presVariables;
   let totalTracker = Array.from(
     {
-      length: 6,
+      length: filasTracker(valores, mes),
     },
     (f, p) => numero(`m${mes}-track-amt${p}`),
   ).reduce((f, p) => f + p, 0);
@@ -2681,7 +2697,7 @@ ${nota.trim()}`
                     <tbody>
                       {Array.from(
                         {
-                          length: 6,
+                          length: filasTracker(valores, mes),
                         },
                         (f, p) => (
                           <tr key={p} className="border-t">

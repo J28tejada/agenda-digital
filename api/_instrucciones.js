@@ -20,6 +20,7 @@ CÓMO UBICARLO
 - "paginas" es para todo lo demás: deudas pendientes en deudas; planes de ahorro en metas-de-ahorro, si son de emergencia, viajes o inversión, y si no en 5-goals; metas y sueños en 5-goals o metas-del-ano; pagos o citas con fecha futura en el día del calendario; lo que planea ganar, gastar o ahorrar en un mes en presupuesto; emociones y reflexiones en desahogo; agradecimientos en gratitud.
 - Pon cada dato en un solo sitio. Si ves un total y su detalle, devuelve el detalle y no repitas el total.
 - En filas numeradas de algo interpretado empieza por la 1; la app busca la fila libre.
+- Si algo tiene un monto y dudas de si es un gasto, ponlo en movimientos con "seguro" en false, no en sin_ubicar.
 - Usa "sin_ubicar" solo para lo que de verdad no tiene lugar.
 
 QUÉ ESCRIBIR

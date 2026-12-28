@@ -1,5 +1,5 @@
 import { CATEGORIAS, MESES } from "../data";
-import { leerMonto } from "../detectar";
+import { detectarGasto, leerMonto } from "../detectar";
 import { Camera, Check } from "../icons";
 import { leerFoto } from "../leerFoto";
 import { cambiosDe, claveBalance, prepararLectura, vacio } from "../lectura";
@@ -32,7 +32,12 @@ function avanzarCola() {
             "No encontré nada que pasar a tu agenda. Prueba con más luz y más cerca.",
           );
         }
-        cambiarFoto(foto.id, { estado: "lista", paginas, movimientos, sinUbicar });
+        cambiarFoto(foto.id, {
+          estado: "lista",
+          paginas,
+          movimientos,
+          sinUbicar: sinUbicar.map((texto) => ({ texto, original: texto, destino: "" })),
+        });
       })
       .catch((fallo) => cambiarFoto(foto.id, { estado: "error", error: fallo.message }))
       .finally(() => {
@@ -124,6 +129,43 @@ export default function LectorFoto({
     cambiarFoto(id, (f) => ({
       movimientos: f.movimientos.map((m, n) => (n === i ? { ...m, ...cambios } : m)),
     }));
+  const editarSuelto = (id, i, cambios) =>
+    cambiarFoto(id, (f) => ({
+      sinUbicar: f.sinUbicar.map((s, n) => (n === i ? { ...s, ...cambios } : s)),
+    }));
+
+  // Lo que no tenía sitio pasa a la revisión normal, en el destino que eligió la persona.
+  const colocarSuelto = (id, i) =>
+    cambiarFoto(id, (f) => {
+      const { texto, original, destino } = f.sinUbicar[i];
+      const sinUbicar = f.sinUbicar.filter((_, n) => n !== i);
+      const mes = [...f.movimientos, ...f.paginas].find((x) => x.mes !== null)?.mes ?? null;
+      const base = { original: original === texto.trim() ? "" : original, seguro: true };
+      if (destino === "Gasto" || destino === "Ingreso") {
+        const { amount, category } = detectarGasto(texto);
+        const concepto = texto.replace(/(?:RD\$|US\$|\$)?\s*\d[\d.,]*/i, " ");
+        const nuevo = {
+          ...base,
+          tipo: destino,
+          concepto: concepto.replace(/\s+/g, " ").trim() || texto.trim(),
+          monto: amount === null ? "" : String(amount),
+          moneda: "RD$",
+          categoria: category ?? (destino === "Ingreso" ? "Sueldo" : "Otro"),
+          dia: null,
+          mes,
+        };
+        return { sinUbicar, movimientos: [...f.movimientos, nuevo] };
+      }
+      const [pagina, campo] = destino.split("/");
+      const nueva = {
+        pagina,
+        interpretada: true,
+        mes: PAGINAS[pagina].porMes ? mes : null,
+        campos: [{ ...base, campo, valor: texto.trim() }],
+      };
+      return { sinUbicar, paginas: [...f.paginas, nueva] };
+    });
+
   const editarFila = (id, i, j, cambios) =>
     cambiarFoto(id, (f) => ({
       paginas: f.paginas.map((p, n) =>
@@ -147,6 +189,7 @@ export default function LectorFoto({
     paginas.some((p) => p.info.porMes && p.mes === null && p.filas.some((f) => f.incluir));
   const dudosas = [...filas, ...movimientos].filter((f) => !f.seguro).length;
   const hayAlgo = filas.length + movimientos.length > 0;
+  const sueltos = fotos.reduce((n, f) => n + f.sinUbicar.length, 0);
   const terminadas = fotos.filter((f) => f.estado === "lista" || f.estado === "error").length;
   const leyendo = terminadas < fotos.length;
 
@@ -179,7 +222,11 @@ export default function LectorFoto({
     for (const p of paginas) {
       if (p.filas.some((f) => elegidas.includes(f))) anotar(p.pagina, p.mes);
     }
-    for (const m of movidos) if (!fallidos.includes(m)) anotar("balance", m.mes);
+    for (const m of movidos) {
+      if (fallidos.includes(m)) continue;
+      if (m.tipo === "Gasto") anotar("tracker-de-gastos", m.mes);
+      anotar("balance", m.mes);
+    }
     if (!fallidos.length) {
       setLector({ ...FOTOS_INICIAL, guardado: { total, destinos: [...destinos.values()] } });
       return;
@@ -261,7 +308,9 @@ export default function LectorFoto({
               ? `Leyendo tu letra… ${terminadas} de ${fotos.length} ${fotos.length === 1 ? "foto" : "fotos"}`
               : hayAlgo
                 ? "Revisa antes de guardar"
-                : "No hay nada para guardar"}
+                : sueltos
+                  ? "Dime dónde va esto"
+                  : "No hay nada para guardar"}
           </p>
         )}
       </div>
@@ -365,16 +414,22 @@ export default function LectorFoto({
               </div>
             )}
             {f.sinUbicar.length > 0 && (
-              <div className="mt-5 bg-[#F5EFE6] rounded-2xl p-4">
-                <h5 className="font-bold text-sm">También leí esto, pero no supe dónde ponerlo</h5>
-                <p className="text-xs mt-1">No se guarda. Cópialo si lo necesitas.</p>
-                <ul className="mt-2 space-y-1 text-sm">
-                  {f.sinUbicar.map((t, i) => (
-                    <li key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                      {t}
-                    </li>
-                  ))}
-                </ul>
+              <div
+                className={`bg-[#F5EFE6] rounded-2xl p-4 ${f.paginas.length + f.movimientos.length ? "mt-6" : ""}`}
+              >
+                <h5 className="font-bold">No supe dónde poner esto</h5>
+                <p className="text-sm mt-1">
+                  Corrige el texto si hace falta, elige dónde va y agrégalo. Lo que dejes aquí no se
+                  guarda.
+                </p>
+                {f.sinUbicar.map((s, i) => (
+                  <Suelto
+                    key={i}
+                    suelto={s}
+                    onChange={(c) => editarSuelto(f.id, i, c)}
+                    onAgregar={() => colocarSuelto(f.id, i)}
+                  />
+                ))}
               </div>
             )}
           </div>
@@ -386,6 +441,13 @@ export default function LectorFoto({
           {!leyendo && faltaMes && (
             <p className="text-sm font-semibold mb-3">
               Elige el mes de lo que está en amarillo para poder guardar.
+            </p>
+          )}
+          {!leyendo && hayAlgo && sueltos > 0 && (
+            <p className="text-sm mb-3">
+              {sueltos === 1
+                ? "Queda 1 texto sin agregar: no se guardará si no eliges dónde va."
+                : `Quedan ${sueltos} textos sin agregar: no se guardarán si no eliges dónde van.`}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -407,6 +469,62 @@ export default function LectorFoto({
         </div>
       )}
     </article>
+  );
+}
+
+// En los grupos de filas basta con ofrecer una: la app busca la que esté libre.
+const DESTINOS = Object.entries(PAGINAS)
+  .filter(([id]) => id !== "tracker-de-gastos")
+  .map(([id, p]) => ({
+    id,
+    nombre: p.nombre,
+    campos: p.campos
+      .filter((d) => d.tipo !== "casilla" && (!d.grupo || d.fila === 1))
+      .map((d) => ({ id: d.id, nombre: d.nombre.replace(/^Fila 1 · /, "") })),
+  }));
+
+function Suelto({ suelto, onChange, onAgregar }) {
+  const { texto, destino } = suelto;
+  return (
+    <div className="mt-3 pt-3 border-t border-[#22443A]/15">
+      <textarea
+        aria-label="Texto sin ubicar"
+        value={texto}
+        rows={Math.min(8, texto.split("\n").length + Math.floor(texto.length / 60))}
+        onChange={(e) => onChange({ texto: e.target.value })}
+        className={claseCaja(true)}
+      />
+      <div className="flex flex-wrap gap-2 mt-1">
+        <select
+          aria-label="Dónde va"
+          value={destino}
+          onChange={(e) => onChange({ destino: e.target.value })}
+          className="flex-1 min-w-0 rounded-xl border border-[#22443A]/25 bg-white px-3 py-2 text-sm"
+        >
+          <option value="">¿Dónde va?</option>
+          <optgroup label="Dinero">
+            <option value="Gasto">Gasto (al tracker del mes)</option>
+            <option value="Ingreso">Ingreso</option>
+          </optgroup>
+          {DESTINOS.map((p) => (
+            <optgroup key={p.id} label={p.nombre}>
+              {p.campos.map((d) => (
+                <option key={d.id} value={`${p.id}/${d.id}`}>
+                  {d.nombre}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <button
+          onClick={onAgregar}
+          disabled={!destino || !texto.trim()}
+          className="bg-[#22443A] text-white font-bold px-4 py-2 rounded-full text-sm disabled:opacity-60"
+        >
+          Agregar
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -510,9 +628,11 @@ function Movimiento({ mov, formato, totalAparte, onMes, onChange }) {
           <Nota>Está en {moneda}: escribe cuánto fue en pesos para guardarlo.</Nota>
         ) : mov.cantidad > 0 ? (
           <Nota>
+            {tipo === "Gasto" &&
+              `Va al Tracker de gastos${mes === null ? "" : ` de ${MESES[mes]}`}${dia ? `, día ${dia}` : ""}. `}
             {totalAparte
-              ? "Se guarda en tu galería. No se suma al Balance, porque ya estás guardando el total de ese mes."
-              : `Suma RD$ ${formato(mov.cantidad)} a ${tipo === "Ingreso" ? "ingresos" : "gastos"}${mes === null ? "" : ` de ${MESES[mes]}`}${dia ? `, día ${dia}` : ""}.`}
+              ? "No se suma al Balance, porque ya estás guardando el total de ese mes."
+              : `Suma RD$ ${formato(mov.cantidad)} a ${tipo === "Ingreso" ? "ingresos" : "gastos"} en el Balance.`}
           </Nota>
         ) : (
           <Nota>No reconozco esta cifra: escríbela solo con números.</Nota>
@@ -521,7 +641,9 @@ function Movimiento({ mov, formato, totalAparte, onMes, onChange }) {
           <Nota>
             {mov.duplicado === "guardado"
               ? "Ya tienes uno igual guardado. Márcalo solo si es otro."
-              : "Otra foto trae uno igual. Márcalo solo si es otro."}
+              : mov.duplicado === "tracker"
+                ? "Ya hay uno igual en el tracker de ese mes. Márcalo solo si es otro."
+                : "Otra foto trae uno igual. Márcalo solo si es otro."}
           </Nota>
         )}
         <Original texto={mov.original} />

@@ -13,7 +13,7 @@ const enFila = (grupo, fila, campos) =>
   campos.map((d) => {
     const parte = d.id.slice(`${grupo}${fila}`.length);
     // "nombra": el campo que identifica la fila, como el nombre de la deuda.
-    return { ...d, grupo, fila, parte, nombra: ["", "-nombre", "-concepto"].includes(parte) };
+    return { ...d, grupo, fila, parte, nombra: ["", "-nombre"].includes(parte) };
   });
 
 export const CATEGORIAS = [
@@ -127,7 +127,7 @@ export const PAGINAS = {
     seccion: "meses",
     pestana: "tracker",
     porMes: true,
-    campos: repetir(6, (n, i) =>
+    campos: repetir(20, (n, i) =>
       enFila("gasto", n, [
         c(`gasto${n}-fecha`, `Fila ${n} · fecha`, `m#-track-date${i}`),
         c(`gasto${n}-concepto`, `Fila ${n} · concepto`, `m#-track-concept${i}`),

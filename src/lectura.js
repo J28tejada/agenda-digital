@@ -11,43 +11,127 @@ const norma = (v) =>
     .replace(/\s+/g, " ")
     .trim();
 
+const PARTES_TRACKER = ["date", "concept", "amt", "cat"];
+const claveTracker = (mes, parte, fila) => `m${mes}-track-${parte}${fila}`;
+
+function ultimaFilaTracker(valores, mes) {
+  const patron = new RegExp(`^m${mes}-track-(?:date|concept|amt|cat)(\\d+)$`);
+  return Math.max(
+    -1,
+    ...Object.keys(valores).map((k) =>
+      vacio(valores[k]) ? -1 : Number(patron.exec(k)?.[1] ?? -1),
+    ),
+  );
+}
+
+// El tracker muestra al menos 6 filas y siempre deja una libre al final.
+export const filasTracker = (valores, mes) => Math.max(6, ultimaFilaTracker(valores, mes) + 2);
+
+const filaTrackerLibre = (valores, mes) => {
+  let fila = 0;
+  while (PARTES_TRACKER.some((p) => !vacio(valores[claveTracker(mes, p, fila)]))) fila++;
+  return fila;
+};
+
+// Busca sitio en el tracker de su mes para cada gasto: devuelve la fila y lo que se escribe.
+export function anotarEnTracker(gastos, valores) {
+  const todo = { ...valores };
+  return gastos.map((g) => {
+    const fila = filaTrackerLibre(todo, g.mes);
+    const cambios = Object.fromEntries(
+      Object.entries({
+        date: g.dia ? String(g.dia) : "",
+        concept: g.concepto,
+        amt: g.monto,
+        cat: g.categoria,
+      }).map(([parte, v]) => [claveTracker(g.mes, parte, fila), v]),
+    );
+    Object.assign(todo, cambios);
+    return { fila, cambios };
+  });
+}
+
+// Al borrar una polaroid, vacía su fila del tracker si nadie la cambió después.
+export function quitarDelTracker(entrada, valores) {
+  const valor = (parte) => valores[claveTracker(entrada.month, parte, entrada.fila)];
+  if (
+    !Number.isInteger(entrada.fila) ||
+    norma(valor("concept")) !== norma(entrada.note) ||
+    leerMonto(valor("amt")) !== entrada.amount
+  ) {
+    return {};
+  }
+  return Object.fromEntries(
+    PARTES_TRACKER.map((p) => [claveTracker(entrada.month, p, entrada.fila), ""]),
+  );
+}
+
 const defDe = (p, campo) => PAGINAS[p.pagina].campos.find((d) => d.id === campo);
 const sinMes = (p) => PAGINAS[p.pagina].porMes && p.mes === null;
 
 // Lo interpretado de una nota suelta no trae número de fila: se le busca la que ya habla de lo
-// mismo o, si no hay, la primera libre. Las páginas de la agenda conservan su fila.
+// mismo o, si no hay, la primera libre. Las páginas de la agenda conservan su fila, salvo los
+// gastos del tracker, que se suman a los que ya haya.
 // Devuelve, para cada página, una función que dice a qué campo va cada cosa.
 function asignarFilas(paginas, valores) {
   const zonas = new Map();
   const zona = (p, grupo) => {
     const k = `${p.pagina}|${p.mes}|${grupo}`;
     if (!zonas.has(k)) zonas.set(k, new Map());
-    return zonas.get(k); // fila usada → nombre de lo que lleva
+    return zonas.get(k); // fila usada → { nombre de lo que lleva, página de donde viene }
   };
   for (const p of paginas) {
     if (p.interpretada) continue;
     for (const c of p.campos) {
       const d = defDe(p, c.campo);
-      if (d.grupo) zona(p, d.grupo).set(d.fila, "");
+      if (d.grupo && d.grupo !== "gasto") zona(p, d.grupo).set(d.fila, { nombre: "", p });
     }
   }
   return paginas.map((p) => {
     const destino = new Map();
-    for (const c of p.interpretada && !sinMes(p) ? p.campos : []) {
+    for (const c of sinMes(p) ? [] : p.campos) {
       const d = defDe(p, c.campo);
+      if (!p.interpretada && d.grupo !== "gasto") continue;
       const leida = `${d.grupo}${d.fila}`;
       if (!d.grupo || destino.has(leida)) continue;
       const delGrupo = PAGINAS[p.pagina].campos.filter((x) => x.grupo === d.grupo);
       const filas = [...new Set(delGrupo.map((x) => x.fila))];
-      const nombreDe = (n) => delGrupo.find((x) => x.fila === n && x.nombra);
-      const nombre = norma(p.campos.find((x) => x.campo === nombreDe(d.fila)?.id)?.valor);
+      const esGasto = d.grupo === "gasto";
+      // Un gasto es el mismo si coinciden día, concepto y monto; una deuda o meta, si coincide su nombre.
+      const partes = delGrupo.filter(
+        (x) => x.fila === d.fila && (esGasto ? x.parte !== "-categoria" : x.nombra),
+      );
+      const identidad = (valorDe) => {
+        const v = partes.map((x) => {
+          const crudo = valorDe(x);
+          if (x.tipo === "dinero") return leerMonto(crudo);
+          // "3", "03" y "3/3" son el mismo día.
+          return x.parte === "-fecha" ? Number(norma(crudo).match(/\d+/)?.[0] ?? 0) : norma(crudo);
+        });
+        return v.some(Boolean) ? v.join("|") : "";
+      };
+      const nombre = identidad((x) => p.campos.find((y) => y.campo === x.id)?.valor);
+      const guardado = (n) =>
+        identidad(
+          (x) =>
+            valores[
+              claveDe(
+                delGrupo.find((y) => y.fila === n && y.parte === x.parte),
+                p.mes,
+              )
+            ],
+        );
       const usadas = zona(p, d.grupo);
-      const mismoNombre = (n) =>
-        usadas.get(n) === nombre || norma(valores[claveDe(nombreDe(n), p.mes)]) === nombre;
+      const mismoNombre = (n) => {
+        const uso = usadas.get(n);
+        // Dos gastos iguales en la misma hoja son dos gastos.
+        if (uso) return uso.nombre === nombre && !(esGasto && uso.p === p);
+        return guardado(n) === nombre;
+      };
       const libre = (n) =>
         !usadas.has(n) && delGrupo.every((x) => x.fila !== n || vacio(valores[claveDe(x, p.mes)]));
       const fila = (nombre && filas.find(mismoNombre)) || filas.find(libre) || d.fila;
-      usadas.set(fila, nombre);
+      usadas.set(fila, { nombre, p });
       destino.set(leida, fila);
     }
     return (campo) => {
@@ -65,8 +149,13 @@ function prepararFila(fila, def, pagina, valores) {
   const clave = sinMes(pagina) ? null : claveDe(def, pagina.mes);
   const nuevo = def.tipo === "casilla" ? true : fila.valor.trim();
   const actual = clave ? valores[clave] : undefined;
-  const distinto = !vacio(actual) && actual !== nuevo;
-  const yaEsta = Boolean(def.acumula && distinto && norma(actual).includes(norma(nuevo)));
+  const igual =
+    !vacio(actual) &&
+    (def.tipo === "dinero"
+      ? leerMonto(actual) === leerMonto(fila.valor)
+      : norma(actual) === norma(nuevo));
+  const distinto = !vacio(actual) && !igual;
+  const yaEsta = igual || Boolean(def.acumula && distinto && norma(actual).includes(norma(nuevo)));
   const anade = Boolean(def.acumula && distinto && !yaEsta);
   const conflicto = distinto && !yaEsta && !anade;
   // Una cifra que la app no entiende contaría como 0: no se marca hasta corregirla.
@@ -107,19 +196,30 @@ function resolverRepetidos(filas) {
 
 const firma = (tipo, monto, mes, concepto) => `${tipo}|${monto}|${mes}|${norma(concepto)}`;
 
-function prepararMovimiento(m, foto, entradas, vistos) {
+const estaEnTracker = (m, cantidad, valores) =>
+  m.tipo === "Gasto" &&
+  m.mes !== null &&
+  Array.from({ length: filasTracker(valores, m.mes) }).some(
+    (_, n) =>
+      leerMonto(valores[claveTracker(m.mes, "amt", n)]) === cantidad &&
+      norma(valores[claveTracker(m.mes, "concept", n)]) === norma(m.concepto),
+  );
+
+function prepararMovimiento(m, foto, valores, entradas, vistos) {
   const cantidad = leerMonto(m.monto);
   const id = firma(m.tipo, cantidad, m.mes, m.concepto);
   const yaGuardado = entradas.some((e) => firma(e.type, e.amount, e.month, e.note) === id);
   const enOtraFoto = vistos.has(id) && vistos.get(id) !== foto.id;
   if (!vistos.has(id)) vistos.set(id, foto.id);
+  const enTracker = cantidad > 0 && estaEnTracker(m, cantidad, valores);
+  const duplicado = yaGuardado ? "guardado" : enTracker ? "tracker" : enOtraFoto ? "foto" : null;
   const otraMoneda = m.moneda !== "RD$";
   return {
     ...m,
     cantidad,
     otraMoneda,
-    duplicado: yaGuardado ? "guardado" : enOtraFoto ? "foto" : null,
-    incluir: cantidad > 0 && (m.incluir ?? (!otraMoneda && !yaGuardado && !enOtraFoto)),
+    duplicado,
+    incluir: cantidad > 0 && (m.incluir ?? (!otraMoneda && !duplicado)),
   };
 }
 
@@ -140,7 +240,7 @@ export function prepararLectura(fotos, valores, entradas) {
         filas: p.campos.map((c) => prepararFila(c, def(c.campo), p, valores)),
       };
     }),
-    movimientos: f.movimientos.map((m) => prepararMovimiento(m, f, entradas, vistos)),
+    movimientos: f.movimientos.map((m) => prepararMovimiento(m, f, valores, entradas, vistos)),
   }));
   resolverRepetidos(listas.flatMap((f) => f.paginas).flatMap((p) => p.filas));
   return listas;
